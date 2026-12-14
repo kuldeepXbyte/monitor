@@ -243,6 +243,10 @@ export interface Organization {
   name: string
   createdAt: string
   memberCount: number
+  /** Days of logs kept (the organization's choice, or the server default). */
+  logRetentionDays: number
+  logRetentionIsDefault: boolean
+  maxLogRetentionDays: number
 }
 
 export interface Member {
@@ -286,4 +290,144 @@ export interface AuditEntry {
 export interface AuditPage {
   items: AuditEntry[]
   nextBefore: number | null
+}
+
+// ---------------------------------------------------------------- APM (derived from spans/logs, read-only)
+export type ApmSort = 'TotalTime' | 'Calls' | 'AvgLatency' | 'P95' | 'Errors'
+
+export interface ApmService {
+  service: string
+  applicationId: string
+  requests: number
+  requestsPerMinute: number
+  errors: number
+  errorRate: number
+  avgMs: number
+  p50Ms: number
+  p95Ms: number
+  p99Ms: number
+  spans: number
+  lastSeen: string
+}
+
+export interface ApmSeries {
+  bucketSeconds: number
+  points: { time: string; requests: number; errors: number; avgMs: number; p95Ms: number }[]
+}
+
+export interface ApmEndpoint {
+  service: string
+  name: string
+  method: string | null
+  calls: number
+  errors: number
+  avgMs: number
+  p50Ms: number
+  p95Ms: number
+  p99Ms: number
+  maxMs: number
+  totalMs: number
+}
+
+export interface ApmSlowTransaction {
+  traceId: string
+  spanId: string
+  service: string
+  name: string
+  startTime: string
+  durationMs: number
+  typicalMs: number
+  hasError: boolean
+}
+
+export interface ApmErrorGroup {
+  fingerprint: string
+  service: string
+  exceptionType: string | null
+  message: string
+  occurrences: number
+  traces: number
+  firstSeen: string
+  lastSeen: string
+  sampleTraceId: string | null
+  sampleStackTrace: string | null
+  source: 'trace' | 'log'
+}
+
+export interface ApmDatabase {
+  system: string
+  database: string | null
+  statement: string
+  calls: number
+  errors: number
+  avgMs: number
+  p95Ms: number
+  maxMs: number
+  totalMs: number
+  services: number
+}
+
+export interface ApmExternal {
+  host: string
+  calls: number
+  errors: number
+  avgMs: number
+  p95Ms: number
+  maxMs: number
+  totalMs: number
+  callers: number
+  lastSeen: string
+}
+
+export interface ApmCode {
+  service: string
+  name: string
+  location: string | null
+  calls: number
+  errors: number
+  avgSelfMs: number
+  p95Ms: number
+  maxMs: number
+  totalSelfMs: number
+}
+
+export type ServiceMapNodeType = 'Service' | 'Database' | 'External'
+export interface ServiceMapNode {
+  id: string
+  label: string
+  type: ServiceMapNodeType
+  calls: number
+  errors: number
+  avgMs: number
+}
+export interface ServiceMapEdge {
+  source: string
+  target: string
+  calls: number
+  errors: number
+  avgMs: number
+}
+export interface ServiceMapData {
+  nodes: ServiceMapNode[]
+  edges: ServiceMapEdge[]
+}
+
+// ---------------------------------------------------------------- log analytics
+export interface LogLevelCount {
+  level: LogSeverity
+  count: number
+}
+export interface LogStats {
+  total: number
+  levels: LogLevelCount[]
+  buckets: { time: string; levels: LogLevelCount[] }[]
+  bucketSeconds: number
+  services: { service: string; total: number; errors: number }[]
+  patterns: { pattern: string; sample: string; level: LogSeverity; count: number; service: string | null; lastSeen: string }[]
+  patternsSampled: boolean
+}
+export interface LogFacets {
+  services: string[]
+  hosts: string[]
+  environments: string[]
 }

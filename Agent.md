@@ -45,7 +45,7 @@ A Datadog-inspired observability platform: ingest **logs, metrics and traces** f
 key + standard OpenTelemetry/OTLP), explore them in a web UI, and get **alerts, notifications and incidents**.
 
 Chunks delivered: **1** accounts/apps/API keys/logs · **2** OTLP, traces, metrics ·
-**3** alert rules, notification channels, incidents · **Account management** password recovery, MFA, org/team/roles, invitations, sessions, audit log. Next proposed: Chunk 4 (see §6).
+**3** alert rules, notification channels, incidents · **Account management** password recovery, MFA, org/team/roles, invitations, sessions, audit log · **APM** services, requests, errors, slow transactions, database, external services, service map, code insights (derived from spans/logs, no new tables). Next proposed: Chunk 4 (see §6).
 
 ## 3. Architecture in brief
 
@@ -113,7 +113,7 @@ Auth column: **J** = user JWT, **K** = `X-API-Key`, **J+W** = JWT with `CanWrite
 | `PasswordController` | `POST /api/auth/forgot-password` · `reset-password` (–), `POST /api/auth/change-password` (J) | – / J | emailed single-use reset link (always 202; 60 s cooldown); reset and change both end sessions (reset: all, change: all but current) |
 | `MfaController` | `POST /api/auth/mfa/setup` · `enable` · `disable` | J | TOTP enrolment (secret encrypted at rest), returns 10 one-time recovery codes on enable; disable needs password + code. Login with MFA on needs `mfaCode` (401 `code`: `mfa_required`/`mfa_invalid`/`mfa_locked`) |
 | `SessionsController` | `GET /api/auth/sessions`, `DELETE …/{id}`, `POST …/revoke-others` | J | own sessions only (id = refresh-token family); others' ids give 404 |
-| `OrganizationsController` | `GET/POST /api/organizations`, `GET /api/organization`, `PUT /api/organization`, `POST /api/auth/switch-organization` | J (PUT: J+A) | my orgs, create (≤10 per user, caller = Owner), rename, move the session to another org I belong to |
+| `OrganizationsController` | `GET/POST /api/organizations`, `GET /api/organization`, `PUT /api/organization`, `PUT /api/organization/log-retention` (J+A: days 1..`Retention:MaxLogDays`, null = default, audited), `POST /api/auth/switch-organization` | J (PUT: J+A) | my orgs, create (≤10 per user, caller = Owner), rename, move the session to another org I belong to |
 | `MembersController` | `GET /api/members`, `PUT …/{userId}/role`, `DELETE …/{userId}` | J (writes J+A) | roles via `RolePolicy`; own role can't be changed; last owner can't be demoted/removed (org row lock); removal ends their sessions in this org |
 | `InvitationsController` | `GET/POST /api/invitations`, `DELETE …/{id}` (J+A); `GET …/preview?token=` · `POST …/accept-new-account` (–); `POST …/accept` (J) | mixed | emailed one-time invitation; existing account must be signed in as the invited address; new account is created verified |
 | `AuditLogController` | `GET /api/audit-logs?action=&before=&limit=` | J+A | org's append-only audit trail (exact action or `prefix.`), cursor paging |
@@ -121,7 +121,8 @@ Auth column: **J** = user JWT, **K** = `X-API-Key`, **J+W** = JWT with `CanWrite
 | `ApiKeysController` | `GET/POST /api/applications/{id}/api-keys`, `DELETE …/{keyId}` | J (writes J+W) | API keys; secret only in the POST response |
 | `IngestController` | `POST /api/ingest/logs` | K | JSON log batch (≤1000 / 2 MB), 202 after durable write |
 | `OtlpController` | `POST /v1/traces` · `/v1/metrics` · `/v1/logs` | K | OTLP/HTTP **protobuf** only, gzip ok, ≤4 MB |
-| `LogsController` | `GET /api/logs` | J | search/filter logs |
+| `LogsController` | `GET /api/logs`, `GET /api/logs/stats`, `GET /api/logs/facets`, `GET /api/logs/export` | J | search; analytics (volume by level over time, level totals, top services, top warning/error patterns from the newest 5,000); filter values; CSV/NDJSON download (≤ `Logs:MaxExportRows`, header `X-Export-Truncated`, audited as `logs.exported`). Shared filters `applicationId, levels, search, service, environment, host, traceId, from, to`; all go through one `PostgresLogStore.Filtered` so list/stats/export cannot disagree. CSV cells starting `= + - @` get a leading `'` (formula injection) |
+| `ApmController` | `GET /api/apm/services` · `series` · `endpoints` · `slow-transactions` · `errors` · `database` · `external` · `code` · `service-map` | J | read-only APM derived from spans (+ log exceptions). Shared params `applicationId, service, from, to` (default last hour, max 31 days; `service-map` ignores `service`); `endpoints/database/external` take `sort=TotalTime\|Calls\|AvgLatency\|P95\|Errors`, `slow-transactions` takes `minDurationMs`, `errors` takes `recent`, all lists `limit` ≤ 200 |
 | `TracesController` | `GET /api/traces`, `GET /api/traces/{traceId}` | J | trace search, span tree |
 | `MetricsController` | `GET /api/metrics/names`, `GET /api/metrics/query` | J | metric names, bucketed series |
 | `AlertRulesController` | `GET/POST /api/alert-rules`, `GET/PUT/DELETE /api/alert-rules/{id}`, `GET /api/alert-events` | J (writes J+W) | alert rules and fired/resolved history |
@@ -134,7 +135,7 @@ DTOs/requests live in `Backend/NexGuard.API/Contracts/Contracts.cs` (and small r
 ### 5.2 Data model  (`Backend/NexGuard.Domain`, mapped in `AppDbContext`)
 | Table | Entity (file) | Notes |
 |---|---|---|
-| `organizations`, `users`, `organization_members`, `refresh_tokens` | `Entities.cs` | roles Viewer<Developer<Administrator<Owner; `users.EmailVerifiedAt` null = cannot sign in |
+| `organizations`, `users`, `organization_members`, `refresh_tokens` | `Entities.cs` | `organizations.LogRetentionDays` null = server default; roles Viewer<Developer<Administrator<Owner; `users.EmailVerifiedAt` null = cannot sign in |
 | `email_verification_tokens` | `EmailVerificationToken` (`Email.cs`) | token hash, expiry, `UsedAt` (consumed or superseded) |
 | `password_reset_tokens` | `PasswordResetToken` (`Email.cs`) | token hash, expiry, `UsedAt` |
 | `mfa_recovery_codes` | `MfaRecoveryCode` (`Accounts.cs`) | SHA-256 of each code, `UsedAt`; `users` also holds `MfaSecretProtected` (Data Protection), `MfaEnabledAt`, `MfaLastUsedStep` (replay guard), `MfaFailedAttempts`, `MfaLockedUntil` |
@@ -151,7 +152,7 @@ DTOs/requests live in `Backend/NexGuard.API/Contracts/Contracts.cs` (and small r
 | `incidents` | `Incident` (`Alerting.cs`) | Open → Acknowledged → Resolved |
 | `DataProtectionKeys` | EF Data Protection | key ring for encrypting channel URLs |
 
-Stores: `PostgresLogStore`, `PostgresTraceStore`, `PostgresMetricStore` in `Backend/NexGuard.Infrastructure`.
+Stores: `PostgresLogStore`, `PostgresTraceStore`, `PostgresMetricStore`, `PostgresApmStore` in `Backend/NexGuard.Infrastructure`. **APM adds no tables**: `IApmStore` (`Domain/Apm.cs`) is computed on the fly by `PostgresApmStore` from `spans` (and `logs` for exceptions) with raw SQL that starts from one tenant-scoped CTE. A *request* = entry span (kind server/consumer, or any root span); *error* = span status Error, an `exception` span event, or a log with an exception (log skipped if its trace already has the span exception); *database* = span with `db.system[.name]`; *external* = client span (kind 3) with a host (`server.address`, `net.peer.name`, `peer.service` or host of `url.full`/`http.url`) that has no child span and no `db.system`; *service map edge* = span whose parent is in another service, plus service→database and service→external; *code insight* = internal span or span with `code.*`, ranked by self time (duration minus direct children, floored at 0). Both old and current OTel attribute names are read.
 
 ### 5.3 Migrations  (`Backend/NexGuard.Infrastructure/Migrations`)
 | Migration | Adds |
@@ -160,11 +161,13 @@ Stores: `PostgresLogStore`, `PostgresTraceStore`, `PostgresMetricStore` in `Back
 | `20261211094141_AddTelemetry` | `spans`, `metric_points` |
 | `20261211102158_AddAlerting` | channels, rules, events, incidents, `DataProtectionKeys` |
 | `20261211110507_AddEmailVerification` | `users.EmailVerifiedAt` (existing users backfilled as verified), `email_verification_tokens`, `email_messages` |
+| `20261214050551_AddLogRetention` | `organizations.LogRetentionDays` (nullable) |
 | `20261214043609_AddAccountManagement` | MFA columns on `users`, `password_reset_tokens`, `mfa_recovery_codes`, `invitations`, `audit_log` |
 
 ### 5.4 Background services  (`Backend/NexGuard.API/Alerting`)
 | Service | What it does |
 |---|---|
+| `RetentionWorker` (hosted, `Backend/NexGuard.API/Retention`) | every `Retention:IntervalMinutes` (and at start) runs `RetentionProcessor.RunCycleAsync`: one transaction + `pg_try_advisory_xact_lock`; per organization deletes `logs` older than its retention (own `LogRetentionDays`, else `Retention:DefaultLogDays`, clamped to 1..`MaxLogDays`) in batches of `BatchSize` (≤ `MaxBatchesPerOrganization` per cycle, rest next cycle). Logs only: spans and metric points are not trimmed |
 | `AlertWorker` (hosted) | every `Alerts:IntervalSeconds` runs `AlertEvaluator.RunCycleAsync` |
 | `AlertEvaluator` | one transaction + `pg_try_advisory_xact_lock` per cycle: evaluates enabled rules, records transitions (event + incident), delivers pending events (max 5 attempts, per-channel) |
 | `WebhookSender` | builds Webhook/Slack/Teams payloads, decrypts the channel URL, posts via the SSRF-guarded client |
@@ -193,7 +196,8 @@ Other API pieces: `DevEnvironment.cs` (Development-only `.env` loader + DB conne
 | `/` | `LandingPage.tsx` (public product website with persistent light/dark theme switch) |
 | `/overview` | `OverviewPage.tsx` (authenticated console) |
 | `/applications`, `/applications/:id` | `ApplicationPages.tsx` (also exports `useApplications`; tabs: API keys, Integration = curl / C# / OTEL env-var snippets with a `<YOUR_API_KEY>` placeholder) |
-| `/logs` | `LogsPage.tsx` |
+| `/apm?tab=&service=&app=&range=` | `ApmPage.tsx` (filters in the URL; tabs Services, Service map, Requests, Slow transactions, Errors, Database, External services, Code insights; picking a service adds KPIs + throughput/error/latency charts) and `ServiceMap.tsx` (`layoutServiceMap` layered layout, SVG, cycle-safe) |
+| `/logs?view=analytics&traceId=&search=&app=` | `LogsPage.tsx` (Explorer: search, level/app/service/environment/host/custom date filters, live tail = 3 s polling, trace chip, drawer with trace + APM-error links, CSV/NDJSON export; `filterParams` shared by list/analytics/export) and `LogAnalytics.tsx` (Analytics tab: stacked volume chart, level totals, noisiest services, top error patterns) |
 | `/traces`, `/traces/:traceId` | `TracePages.tsx` (waterfall) |
 | `/metrics` | `MetricsPage.tsx` (Recharts) |
 | `/alerts` | `AlertPages.tsx` → `AlertsPage` (tabs: Rules, History, Notification channels) |
@@ -218,6 +222,8 @@ Adding a page = route in `App.tsx` + nav item in `Layout.tsx` + a row here.
 | `RateLimit:AuthPerMinute` / `IngestPerMinute` | 20 / 600 | per IP / per key |
 | `Proxy:TrustForwardedHeaders`, `Https:Redirect` | false | proxy / HTTPS behaviour |
 | `Alerts:Enabled` / `IntervalSeconds` | true / 30 | background evaluator |
+| `Retention:Enabled` / `IntervalMinutes` / `DefaultLogDays` / `MaxLogDays` / `BatchSize` / `MaxBatchesPerOrganization` | true / 60 / 30 / 365 / 5000 / 100 | log cleanup. **Existing logs older than the default are deleted at the first cycle after upgrade.** `MaxLogDays` stands in for a subscription limit until plans exist |
+| `Logs:MaxExportRows` | 50000 | rows per export download |
 | `Alerts:AllowPrivateWebhookTargets` | **false** | SSRF guard off switch; only for local testing |
 | `Alerts:PublicUrl` | empty | link in notifications |
 | `.env` (`POSTGRES_PASSWORD`, `JWT_KEY`, `SECURE_COOKIES`, `APP_PUBLIC_URL`, `SMTP_*`) | see `.env.example` | docker-compose |
@@ -230,10 +236,12 @@ Adding a page = route in `App.tsx` + nav item in `Layout.tsx` + a row here.
 | `…/AlertTests.cs` | notify-once + tenant-scoped evaluation + no re-send, secret not exposed, tenancy + viewer 403, SSRF address classification and connect-time block |
 | `…/EmailTests.cs` | login blocked until the emailed link is used (guessed token rejected, link reusable), expired link rejected, outbox waits while SMTP is unconfigured and is sent (body cleared) once configured |
 | `…/AccountTests.cs` | password reset single use + ends sessions + no account probing; MFA required / replay / recovery-code single use / disable needs password+code; MFA lockout; sessions (own only, revoke others); invitation role + single use + invited address only + cross-org; role hierarchy, last owner, org isolation, removed member cut off at once; audit log scoping + admin-only |
+| `…/LogManagementTests.cs` | service/host/exact-trace filters, facets, analytics (levels, buckets, services, numbers-stripped patterns), CSV (quoting + formula-injection guard) and NDJSON export + audit; another organization sees nothing via facets/stats/export; retention deletes only expired logs of the right organization (default vs chosen days), range-checked and admin-only (bite-checked: org filter, CSV guard, tenant scope) |
+| `…/ApmTests.cs` | APM views from a real OTLP multi-service trace (service stats, endpoints, slow threshold, error grouping incl. log exceptions + dedupe, normalised DB statements, external vs instrumented callee, service-map edges, code self time); APM data never crosses organizations and needs login (bite-checked by removing the org filter) |
 | `…/ApiFactory.cs` | test host: throwaway DB per class; alert + email workers off, private webhooks allowed; `RegisterTenantAsync` does the real register → verify (token read from the outbox) → login |
-| `Frontend/src/test/app.test.tsx`, `telemetry.test.ts` | landing page entry points, login form, single-flight refresh, waterfall row builder, value formatting |
+| `Frontend/src/test/app.test.tsx`, `telemetry.test.ts`, `serviceMap.test.ts`, `logAnalytics.test.ts` | landing page entry points, login form, single-flight refresh, waterfall row builder, value formatting, service-map layering and cycle safety |
 
-Counts: backend 40, frontend 9.
+Counts: backend 45, frontend 15.
 
 ### 5.8 Packages worth knowing
 - EF Core / Npgsql pinned to exact 10.0.x versions (floating versions caused skew). `Microsoft.Bcl.Cryptography` 10.0.16 fixes NU1903.
@@ -264,8 +272,10 @@ Counts: backend 40, frontend 9.
 
 ## 7. Known gaps
 - OTLP JSON and gRPC are not supported (http/protobuf only). Histograms are stored as the interval mean (no buckets/percentiles); counters are cumulative (no rate).
-- No retention or partitioning on `logs`/`spans`/`metric_points`; no ClickHouse implementations.
-- No service map, metric tag filters/group-by, dashboards, email channel, "for N minutes"/flapping suppression, no-data alerts, escalation, incident notes.
+- Retention covers `logs` only (no per-plan limits yet, only `Retention:MaxLogDays`); no retention or partitioning on `spans`/`metric_points`; deleted logs are not archived; no ClickHouse implementations.
+- Logs: search is a case-insensitive substring over message/exception (no field queries, regex or full-text index, so large windows scan); live tail is 3-second polling of the newest page, not a push stream; analytics patterns use the newest 5,000 warnings/errors and strip digits/ids only; exports are capped and synchronous (no scheduled/large background export); log alert rules match by level + message text only (no service/host/pattern grouping).
+- APM is computed live from raw spans (no pre-aggregation, no retention): heavy windows on large tables will be slow until partitioning/rollups exist; queries time out after 20 s. Percentiles are exact over the window. Throughput is requests ÷ window length (understates a service that started mid-window). No Apdex/SLOs, no baselines/regression detection, no per-endpoint drill-down page (use the trace links), no deployment markers, service map has no message-queue/gRPC edges and shows only the selected window. Error groups come from exception events and logs, grouped by a digit/id-stripped message; no resolve/ignore/assign workflow. Code insights only cover code the customer instrumented (no profiler). Slow-transaction "typical" is the window median, not a stored baseline.
+- No metric tag filters/group-by, dashboards, email channel, "for N minutes"/flapping suppression, no-data alerts, escalation, incident notes.
 - Data Protection key ring is stored in the same database as the encrypted URLs (not vault-protected).
 - Email is used for verification, password reset and invitations only: no email alert channel, "send test email" endpoint or admin view of the outbox. No CI pipeline.
 - Account gaps: no organization/account deletion or data export, no per-organization "require MFA" policy, no ownership-transfer shortcut (promote another owner, then they demote you), MFA recovery codes can only be regenerated by turning MFA off and on, failed sign-ins are not audited, the audit log has no retention/export, session/IP list shows the last-seen IP only, MFA setup has no SMS/WebAuthn.
@@ -274,6 +284,8 @@ Counts: backend 40, frontend 9.
 - `docs/ARCHITECTURE.md` and `DEVELOPMENT_STATUS.md` are currently absent from the workspace.
 
 ## 8. Changelog (newest first, one line per task)
+- 2026-12-14 — Log management: service/environment/host/exact-trace/custom-date filters + facets, Analytics tab (`/api/logs/stats`), CSV/NDJSON export (audited, formula-injection safe), per-organization log retention (`RetentionWorker`, Settings control, `PUT /api/organization/log-retention`, migration `AddLogRetention`; **default 30 days will delete older existing logs at first run**), log→trace→APM-error links; search/alerts/levels/live tail already existed. 3 backend tests (bite-checked) + 1 frontend test file. UI typechecked/built but not exercised in a real browser.
+- 2026-12-14 — APM: new `/apm` page and `/api/apm/*` (services with p50/p95/p99 + throughput + error rate, requests, slow transactions vs typical, error tracking from spans and logs, database statements, external services, service map, code self-time insights), computed from existing `spans`/`logs` by `PostgresApmStore` (no migration); 2 backend tests (bite-checked) + 1 frontend test file; plan.md §2 already carried a ✅ before this work. UI built and typechecked but not exercised in a real browser (no browser tool); running API must be restarted to pick up the endpoints.
 - 2026-12-14 — Account management: password recovery (reset link + change), TOTP MFA with recovery codes and lockout, sessions list/revoke, organization rename/create/switch, members + role hierarchy (last-owner guard), email invitations (existing and new accounts), append-only audit log (auth, org, members, apps, keys, channels, rules), application edit/move-environment (`PUT`), Settings page + auth pages; JWT role now re-read from membership per request; `App:PublicUrl` always required; migration `AddAccountManagement`; 7 new tests (bite-checked); `qrcode.react` added. UI not checked in a real browser (no browser tool in this session).
 - 2026-12-14 — Real SMTP credentials set in git-ignored `.env`; `DevEnvironment.cs` also maps `EMAIL_FROM_*` aliases and `EMAIL_VERIFICATION_MINUTES`; verification-link lifetime is now configurable (`Email:VerificationMinutes`, default 1440, was a 24 h constant) and the email text shows it. `DEV_EMAIL_PROVIDER` is unused (SMTP is picked automatically once host + from address are set).
 - 2026-12-14 — Moved the last committed credential (dev `Jwt:Key`) out of `appsettings.Development.json` into `.env` (`JWT_KEY`); `DevEnvironment.cs` now also maps `SMTP_*` → `Email__Smtp__*`; README/Agent.md updated.

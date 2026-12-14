@@ -10,6 +10,7 @@ using NexGuard.API;
 using NexGuard.API.Accounts;
 using NexGuard.API.Alerting;
 using NexGuard.API.Email;
+using NexGuard.API.Retention;
 using NexGuard.API.Security;
 using NexGuard.Domain;
 using NexGuard.Infrastructure;
@@ -51,6 +52,12 @@ builder.Services.AddHttpClient(WebhookSender.ClientName, c => c.Timeout = TimeSp
 builder.Services.AddSingleton<WebhookSender>();
 builder.Services.AddScoped<AlertEvaluator>();
 builder.Services.AddHostedService<AlertWorker>();
+
+// ---------- Retention ----------
+builder.Services.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
+builder.Services.AddScoped<RetentionProcessor>();
+builder.Services.Configure<NexGuard.API.Logs.LogOptions>(builder.Configuration.GetSection(NexGuard.API.Logs.LogOptions.Section));
+builder.Services.AddHostedService<RetentionWorker>();
 
 // ---------- Email (reusable: inject IEmailService and call Enqueue) ----------
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.Section));

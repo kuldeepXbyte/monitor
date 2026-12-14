@@ -41,6 +41,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Key", "integration-tests-only-signing-key-0123456789");
         builder.UseSetting("Auth:SecureCookies", "false");
         builder.UseSetting("Database:MigrateOnStartup", "true");
+        builder.UseSetting("Retention:Enabled", "false"); // tests call RetentionProcessor themselves
         builder.UseSetting("RateLimit:AuthPerMinute", "100000");
         // Tests drive evaluation cycles themselves; the background worker stays off. Webhooks target a local receiver.
         builder.UseSetting("Alerts:Enabled", "false");

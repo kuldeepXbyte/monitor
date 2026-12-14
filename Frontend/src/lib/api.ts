@@ -52,12 +52,28 @@ api.interceptors.response.use(
   },
 )
 
-/** Turns an API error (ProblemDetails / validation errors) into a message safe to show the user. */
+/** Downloads an authenticated file (the token travels in the request header, so a plain link would not work). */
+export async function downloadFile(path: string, params: Record<string, unknown>): Promise<{ filename: string; truncated: boolean; maxRows: number | null }> {
+  const res = await api.get<Blob>(path, { params, responseType: 'blob' })
+  const filename = /filename="?([^";]+)"?/.exec(String(res.headers['content-disposition'] ?? ''))?.[1] ?? 'download'
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+  const max = Number(res.headers['x-export-max-rows'])
+  return { filename, truncated: res.headers['x-export-truncated'] === 'true', maxRows: Number.isFinite(max) ? max : null }
+}
+
 /** Machine-readable `code` the API adds to some errors (e.g. `email_not_verified`). */
 export function errorCode(e: unknown): string | undefined {
   return axios.isAxiosError(e) ? (e.response?.data as { code?: string } | undefined)?.code : undefined
 }
 
+/** Turns an API error (ProblemDetails / validation errors) into a message safe to show the user. */
 export function errorMessage(e: unknown): string {
   if (axios.isAxiosError(e)) {
     if (!e.response) return 'Cannot reach the server. Check your connection.'

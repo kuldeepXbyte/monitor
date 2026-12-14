@@ -1,7 +1,7 @@
 # NexGuard
 
 Observability platform. Implemented so far: **Chunk 1** (accounts, organizations, applications, API keys, log ingestion + explorer)
-**Chunk 2** (OpenTelemetry/OTLP ingestion of logs, metrics and traces; trace explorer with waterfall; metrics explorer)
+**Chunk 2** (OpenTelemetry/OTLP ingestion of logs, metrics and traces; trace explorer with waterfall; metrics explorer; **APM** page: services, requests, slow transactions, errors, database, external services, service map and code insights, all derived from the traces/logs you already send)
 and **Chunk 3** (alert rules, notification channels, incidents).
 
 | Part | Tech |
@@ -30,7 +30,7 @@ cd Frontend && npm install && npm run dev
 Open http://localhost:3000 â†’ **Create an account** â†’ **Register application** â†’ **Generate key** (copy it; it is shown once).
 
 ### Send logs with an API key
-Open **Logs** in the UI (try **Live tail**), or send logs with curl:
+Open **Logs** in the UI: search and filter by level, application, service, environment, host, trace and date; **Live tail**; an **Analytics** tab (volume by level, noisiest services, top error patterns); **Export CSV/NDJSON**. Logs older than your organization's retention (default 30 days, changeable in Settings → Organization) are deleted automatically. Or send logs with curl:
 
 ```bash
 curl -X POST http://localhost:5157/api/ingest/logs \
@@ -87,7 +87,7 @@ OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf               # required: gRPC and JSO
 OTEL_EXPORTER_OTLP_HEADERS=X-API-Key=nxm_xxxxxxxx
 OTEL_SERVICE_NAME=my-service
 ```
-Then open **Traces** and **Metrics** in the UI.
+Then open **Traces**, **Metrics** and **APM** in the UI. APM needs no extra setup: it reads standard OpenTelemetry span attributes (`http.*`, `db.*`, `server.address`, `exception.*` events, `code.*`). Database and code-level views only fill in if your app is instrumented for them.
 Note: counters arrive as cumulative totals, so the Metrics page defaults them to *Max* per bucket; rate/delta calculation is not implemented yet.
 
 ## Alerts and incidents
@@ -127,8 +127,11 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `POST /api/ingest/logs` | `X-API-Key` | â‰¤ 1000 logs / 2 MB per call; `202` after durable write |
 | `POST /v1/traces` Â· `/v1/metrics` Â· `/v1/logs` | `X-API-Key` | **OTLP/HTTP protobuf** (gzip ok, â‰¤ 4 MB); `200` after durable write. JSON and gRPC are not supported |
 | `GET /api/traces`, `GET /api/traces/{traceId}` | JWT | search (`service, traceId, errorsOnly, minDurationMs, from, to, applicationId`) and span tree |
+| `GET /api/apm/services` · `series` · `endpoints` · `slow-transactions` · `errors` · `database` · `external` · `code` · `service-map` | JWT | read-only APM; `applicationId, service, from, to` (default last hour, max 31 days) plus `sort`, `minDurationMs`, `recent`, `limit` where relevant |
 | `GET /api/metrics/names`, `GET /api/metrics/query` | JWT | `name, agg=Avg|Sum|Min|Max|Count, from, to, bucketSeconds, applicationId` |
-| `GET /api/logs` | JWT | `applicationId, levels, search, host, from, to, page, pageSize` |
+| `GET /api/logs` | JWT | `applicationId, levels, search, service, environment, host, traceId, from, to, page, pageSize` |
+| `GET /api/logs/stats` · `/facets` · `/export?format=csv|ndjson` | JWT | analytics, filter values, download (same filters; export capped at `Logs:MaxExportRows`, audited) |
+| `PUT /api/organization/log-retention` | JWT (Administrator+) | `{ "days": 1..365 }` or `{ "days": null }` for the default |
 | `GET/POST /api/alert-rules`, `GET/PUT/DELETE /api/alert-rules/{id}` | JWT (writes: Developer+) | signals `LogCount`, `Metric`, `TraceErrors`, `TraceLatency`; deleting a rule resolves its open incidents |
 | `GET /api/alert-events` | JWT | rule fired/resolved history incl. notification delivery status |
 | `GET/POST /api/notification-channels`, `DELETE â€¦/{id}`, `POST â€¦/{id}/test` | JWT (writes: Developer+) | Webhook / Slack / Teams; the URL is encrypted at rest and never returned |

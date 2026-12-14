@@ -16,6 +16,7 @@ public static class DependencyInjection
         services.AddScoped<ILogStore, PostgresLogStore>();
         services.AddScoped<ITraceStore, PostgresTraceStore>();
         services.AddScoped<IMetricStore, PostgresMetricStore>();
+        services.AddScoped<IApmStore, PostgresApmStore>();
         // Encrypts notification-channel URLs at rest. Keys live in the database so every API instance shares them.
         services.AddDataProtection().SetApplicationName("NexGuard").PersistKeysToDbContext<AppDbContext>();
         return services;

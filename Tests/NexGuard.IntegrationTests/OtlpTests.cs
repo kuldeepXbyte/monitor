@@ -20,12 +20,12 @@ namespace NexGuard.IntegrationTests;
 
 public sealed class OtlpTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
-    private static ByteString Id(string hex) => ByteString.CopyFrom(Convert.FromHexString(hex));
-    private static ulong Nanos(DateTime t) => (ulong)((t - DateTime.UnixEpoch).Ticks * 100);
-    private static Resource Res(string service) =>
+    internal static ByteString Id(string hex) => ByteString.CopyFrom(Convert.FromHexString(hex));
+    internal static ulong Nanos(DateTime t) => (ulong)((t - DateTime.UnixEpoch).Ticks * 100);
+    internal static Resource Res(string service) =>
         new() { Attributes = { new KeyValue { Key = "service.name", Value = new AnyValue { StringValue = service } } } };
 
-    private static async Task<HttpResponseMessage> Post(HttpClient c, string path, IMessage body, string? key, bool gzip = false)
+    internal static async Task<HttpResponseMessage> Post(HttpClient c, string path, IMessage body, string? key, bool gzip = false)
     {
         var bytes = body.ToByteArray();
         if (gzip)

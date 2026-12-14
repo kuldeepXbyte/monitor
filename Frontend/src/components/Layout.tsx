@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Activity, Bell, GitBranch, ShieldAlert, LayoutDashboard, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Server, Settings, Sun } from 'lucide-react'
+import { Activity, Bell, Gauge, GitBranch, ShieldAlert, LayoutDashboard, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Server, Settings, Sun } from 'lucide-react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useAuth } from '../store/auth'
@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 const NAV = [
   { to: '/overview', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/applications', label: 'Applications', icon: Server, end: false },
+  { to: '/apm', label: 'APM', icon: Gauge, end: false },
   { to: '/logs', label: 'Logs', icon: ScrollText, end: false },
   { to: '/traces', label: 'Traces', icon: GitBranch, end: false },
   { to: '/metrics', label: 'Metrics', icon: Activity, end: false },

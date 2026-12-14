@@ -257,7 +257,7 @@ export function TraceDetailPage() {
         title={view.rows[0]?.span.name ?? 'Trace'}
         subtitle={`Trace ${data.traceId}`}
         actions={
-          <Link to={`/logs?search=${data.traceId}`}>
+          <Link to={`/logs?traceId=${data.traceId}`}>
             <Button>
               <ScrollText className="h-3.5 w-3.5" /> Related logs
             </Button>

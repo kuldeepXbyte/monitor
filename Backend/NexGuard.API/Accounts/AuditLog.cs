@@ -19,6 +19,8 @@ public static class AuditActions
     public const string SessionRevoked = "auth.session_revoked";
     public const string OrganizationCreated = "org.created";
     public const string OrganizationRenamed = "org.renamed";
+    public const string LogRetentionChanged = "org.log_retention_changed";
+    public const string LogsExported = "logs.exported";
     public const string MemberInvited = "member.invited";
     public const string InvitationRevoked = "member.invitation_revoked";
     public const string InvitationAccepted = "member.invitation_accepted";

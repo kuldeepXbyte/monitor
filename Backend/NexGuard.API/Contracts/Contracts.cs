@@ -61,7 +61,10 @@ public sealed record SessionDto(Guid Id, string OrganizationName, string? Ip, st
 // ---------- Organizations ----------
 public sealed record OrganizationSummaryDto(Guid Id, string Name, OrgRole Role, bool IsCurrent);
 
-public sealed record OrganizationDto(Guid Id, string Name, DateTime CreatedAt, int MemberCount);
+public sealed record OrganizationDto(Guid Id, string Name, DateTime CreatedAt, int MemberCount, int LogRetentionDays, bool LogRetentionIsDefault, int MaxLogRetentionDays);
+
+/// <summary>Null resets the organization to the server default.</summary>
+public sealed record LogRetentionRequest(int? Days);
 
 public sealed record OrganizationNameRequest([Required, MaxLength(120)] string Name);
 

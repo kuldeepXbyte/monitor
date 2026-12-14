@@ -12,6 +12,8 @@ public class Organization
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>How long logs are kept. Null = the server default (<c>Retention:DefaultLogDays</c>).</summary>
+    public int? LogRetentionDays { get; set; }
 }
 
 public class User

@@ -400,6 +400,7 @@ function OrganizationTab() {
   const admin = canAdminister(user)
   const [name, setName] = useState('')
   const [newOrg, setNewOrg] = useState('')
+  const [retentionDays, setRetentionDays] = useState('')
 
   const org = useQuery({ queryKey: ['organization'], queryFn: async () => (await api.get<Organization>('/organization')).data })
   const mine = useQuery({ queryKey: ['organizations'], queryFn: async () => (await api.get<OrganizationSummary[]>('/organizations')).data })
@@ -412,6 +413,16 @@ function OrganizationTab() {
       await refreshProfile()
       void qc.invalidateQueries({ queryKey: ['organization'] })
       void qc.invalidateQueries({ queryKey: ['organizations'] })
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+
+  const setRetention = useMutation({
+    mutationFn: async (days: number | null) => api.put('/organization/log-retention', { days }),
+    onSuccess: () => {
+      toast.success('Log retention updated')
+      setRetentionDays('')
+      void qc.invalidateQueries({ queryKey: ['organization'] })
     },
     onError: (e) => toast.error(errorMessage(e)),
   })
@@ -450,6 +461,45 @@ function OrganizationTab() {
           )}
         </form>
         {!admin && <p className="px-4 pb-4 text-xs text-muted">Only owners and administrators can rename the organization.</p>}
+      </Section>
+
+      <Section
+        title="Log retention"
+        hint={org.data ? `Logs older than ${org.data.logRetentionDays} days are deleted automatically${org.data.logRetentionIsDefault ? ' (server default)' : ''}. Maximum ${org.data.maxLogRetentionDays} days.` : undefined}
+      >
+        <form
+          className="flex max-w-md flex-wrap items-end gap-2 p-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const days = Number(retentionDays)
+            if (Number.isInteger(days) && days >= 1) setRetention.mutate(days)
+          }}
+        >
+          <Field
+            className="w-40"
+            label="Keep logs for (days)"
+            type="number"
+            min={1}
+            max={org.data?.maxLogRetentionDays}
+            placeholder={String(org.data?.logRetentionDays ?? '')}
+            value={retentionDays}
+            onChange={(e) => setRetentionDays(e.target.value)}
+            disabled={!admin}
+          />
+          {admin && (
+            <>
+              <Button type="submit" variant="primary" loading={setRetention.isPending} disabled={!retentionDays}>
+                Save
+              </Button>
+              <Button type="button" variant="ghost" disabled={org.data?.logRetentionIsDefault || setRetention.isPending} onClick={() => setRetention.mutate(null)}>
+                Use default
+              </Button>
+            </>
+          )}
+        </form>
+        <p className="px-4 pb-4 text-xs text-muted">
+          {admin ? 'Shortening retention permanently deletes older logs at the next cleanup (hourly). This cannot be undone.' : 'Only owners and administrators can change log retention.'}
+        </p>
       </Section>
 
       <Section title="Your organizations" hint="Switch between the organizations you belong to, or start a new one.">

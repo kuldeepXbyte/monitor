@@ -1,12 +1,14 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ChevronLeft, ChevronRight, Radio, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Radio, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, CopyButton, EmptyState, ErrorState, PageHeader, Skeleton, selectClass } from '../components/ui'
-import { api, errorMessage } from '../lib/api'
-import { LOG_LEVELS, type LogEntry, type LogSeverity, type Paged } from '../lib/types'
+import { api, downloadFile, errorMessage } from '../lib/api'
+import { LOG_LEVELS, type LogEntry, type LogFacets, type LogSeverity, type Paged } from '../lib/types'
+import { toast } from '../store/ui'
 import { useApplications } from './ApplicationPages'
+import { LogAnalytics } from './LogAnalytics'
 
 export const RANGES = [
   { key: '15m', label: 'Last 15 minutes', ms: 15 * 60_000 },
@@ -23,6 +25,45 @@ const PAGE_SIZE = 50
 export const levelTone = (l: LogSeverity) =>
   l === 'Critical' ? 'purple' : l === 'Error' ? 'red' : l === 'Warning' ? 'amber' : l === 'Information' ? 'blue' : 'neutral'
 
+/** Everything the filter bar controls. The same filters drive the list, the analytics and the export. */
+export interface LogFilters {
+  appId: string
+  levels: string
+  search: string
+  service: string
+  environment: string
+  host: string
+  traceId: string
+  range: string
+  customFrom: string
+  customTo: string
+}
+
+/** API query parameters for the filters. Relative ranges are resolved at call time, so call this inside a query function. */
+export function filterParams(f: LogFilters, opts: { analytics?: boolean } = {}): Record<string, string | undefined> {
+  let from: string | undefined
+  let to: string | undefined
+  if (f.range === 'custom') {
+    from = f.customFrom ? new Date(f.customFrom).toISOString() : undefined
+    to = f.customTo ? new Date(f.customTo).toISOString() : undefined
+  } else {
+    // Analytics needs a window to place its buckets, so "all time" means the last 30 days there.
+    const ms = RANGES.find((r) => r.key === f.range)?.ms || (opts.analytics ? 30 * 24 * 3600_000 : 0)
+    from = ms ? new Date(Date.now() - ms).toISOString() : undefined
+  }
+  return {
+    applicationId: f.appId || undefined,
+    levels: f.levels || undefined,
+    search: f.search || undefined,
+    service: f.service || undefined,
+    environment: f.environment || undefined,
+    host: f.host || undefined,
+    traceId: f.traceId || undefined,
+    from,
+    to,
+  }
+}
+
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value)
   useEffect(() => {
@@ -37,33 +78,58 @@ export default function LogsPage() {
   const apps = useApplications()
   const appId = params.get('app') ?? ''
   const [levels, setLevels] = useState<Set<LogSeverity>>(new Set())
+  const traceId = params.get('traceId') ?? ''
+  const view: 'logs' | 'analytics' = params.get('view') === 'analytics' ? 'analytics' : 'logs'
   const [searchInput, setSearchInput] = useState(params.get('search') ?? '')
   const search = useDebounced(searchInput.trim(), 300)
-  const [range, setRange] = useState<(typeof RANGES)[number]['key']>('24h')
+  const [range, setRange] = useState<string>('24h')
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo] = useState('')
+  const [service, setService] = useState('')
+  const [environment, setEnvironment] = useState('')
+  const [host, setHost] = useState('')
+  const [exporting, setExporting] = useState(false)
   const [live, setLive] = useState(false)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<LogEntry | null>(null)
 
   // Any filter change returns to the first page.
-  useEffect(() => setPage(1), [appId, levels, search, range])
+  useEffect(() => setPage(1), [appId, levels, search, range, customFrom, customTo, service, environment, host, traceId])
 
   const appNames = useMemo(() => new Map((apps.data ?? []).map((a) => [a.id, a.name])), [apps.data])
   const levelsParam = [...levels].join(',')
+  const filters: LogFilters = { appId, levels: levelsParam, search, service, environment, host, traceId, range, customFrom, customTo }
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next, { replace: true })
+  }
+
+  const facets = useQuery({
+    queryKey: ['log-facets', appId],
+    queryFn: async () => (await api.get<LogFacets>('/logs/facets', { params: { applicationId: appId || undefined } })).data,
+    staleTime: 60_000,
+  })
+
+  async function exportLogs(format: 'csv' | 'ndjson') {
+    setExporting(true)
+    try {
+      const r = await downloadFile('/logs/export', { ...filterParams(filters), format })
+      if (r.truncated) toast.error(`Exported the newest ${r.maxRows?.toLocaleString() ?? 'maximum'} rows only. Narrow the filters to export the rest.`)
+      else toast.success(`Exported ${r.filename}`)
+    } catch (e) {
+      toast.error(errorMessage(e))
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ['logs', { appId, levelsParam, search, range, page }],
+    queryKey: ['logs', filters, page],
+    enabled: view === 'logs',
     queryFn: async () => {
-      const ms = RANGES.find((r) => r.key === range)!.ms
-      const { data } = await api.get<Paged<LogEntry>>('/logs', {
-        params: {
-          applicationId: appId || undefined,
-          levels: levelsParam || undefined,
-          search: search || undefined,
-          from: ms ? new Date(Date.now() - ms).toISOString() : undefined,
-          page,
-          pageSize: PAGE_SIZE,
-        },
-      })
+      const { data } = await api.get<Paged<LogEntry>>('/logs', { params: { ...filterParams(filters), page, pageSize: PAGE_SIZE } })
       return data
     },
     placeholderData: keepPreviousData,
@@ -89,18 +155,42 @@ export default function LogsPage() {
         title="Log Explorer"
         subtitle="Search logs sent by your applications"
         actions={
-          <Button
-            variant={live ? 'primary' : 'secondary'}
-            aria-pressed={live}
-            onClick={() => {
-              setLive((v) => !v)
-              setPage(1)
-            }}
-          >
-            <Radio className={clsx('h-3.5 w-3.5', live && 'animate-pulse')} /> Live tail
-          </Button>
+          <>
+            <Button variant="secondary" loading={exporting} onClick={() => void exportLogs('csv')} title="Download the logs matching the current filters">
+              <Download className="h-3.5 w-3.5" /> Export CSV
+            </Button>
+            <Button variant="ghost" disabled={exporting} onClick={() => void exportLogs('ndjson')} title="One JSON object per line">
+              NDJSON
+            </Button>
+            {view === 'logs' && (
+              <Button
+                variant={live ? 'primary' : 'secondary'}
+                aria-pressed={live}
+                onClick={() => {
+                  setLive((v) => !v)
+                  setPage(1)
+                }}
+              >
+                <Radio className={clsx('h-3.5 w-3.5', live && 'animate-pulse')} /> Live tail
+              </Button>
+            )}
+          </>
         }
       />
+
+      <div className="mb-3 flex gap-1 border-b border-line" role="tablist">
+        {(['logs', 'analytics'] as const).map((v) => (
+          <button
+            key={v}
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setParam('view', v === 'logs' ? '' : v)}
+            className={clsx('-mb-px border-b-2 px-3 py-2 text-[13px] font-medium', view === v ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}
+          >
+            {v === 'logs' ? 'Explorer' : 'Analytics'}
+          </button>
+        ))}
+      </div>
 
       <Card className="mb-3 flex flex-wrap items-center gap-2 p-2.5">
         <div className="relative min-w-56 flex-1">
@@ -131,13 +221,37 @@ export default function LogsPage() {
             </option>
           ))}
         </select>
-        <select aria-label="Time range" className={selectClass} value={range} onChange={(e) => setRange(e.target.value as typeof range)}>
+        <select aria-label="Time range" className={selectClass} value={range} onChange={(e) => setRange(e.target.value)}>
           {RANGES.map((r) => (
             <option key={r.key} value={r.key}>
               {r.label}
             </option>
           ))}
+          <option value="custom">Custom range…</option>
         </select>
+        {range === 'custom' && (
+          <>
+            <input type="datetime-local" aria-label="From" className={selectClass} value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} />
+            <input type="datetime-local" aria-label="To" className={selectClass} value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)} />
+          </>
+        )}
+        {([
+          ['Service', service, setService, facets.data?.services],
+          ['Environment', environment, setEnvironment, facets.data?.environments],
+          ['Host', host, setHost, facets.data?.hosts],
+        ] as const).map(([label, value, set, options]) =>
+          options?.length || value ? (
+            <select key={label} aria-label={label} className={selectClass} value={value} onChange={(e) => set(e.target.value)}>
+              <option value="">All {label.toLowerCase()}s</option>
+              {value && !options?.includes(value) && <option value={value}>{value}</option>}
+              {options?.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          ) : null,
+        )}
         <div className="flex gap-1" role="group" aria-label="Log levels">
           {LOG_LEVELS.map((l) => (
             <button
@@ -153,7 +267,29 @@ export default function LogsPage() {
             </button>
           ))}
         </div>
+        {traceId && (
+          <span className="flex h-8 items-center gap-1 rounded-md border border-accent bg-accent/15 pl-2 pr-1 font-mono text-xs text-accent">
+            trace {traceId.slice(0, 8)}…
+            <button aria-label="Clear trace filter" onClick={() => setParam('traceId', '')} className="rounded p-0.5 hover:bg-accent/20">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </span>
+        )}
       </Card>
+
+      {view === 'analytics' ? (
+        <LogAnalytics
+          filters={filters}
+          onPickSearch={(text) => {
+            setSearchInput(text)
+            setParam('view', '')
+          }}
+          onPickService={(s) => {
+            setService(s)
+            setParam('view', '')
+          }}
+        />
+      ) : (
 
       <Card>
         {isLoading ? (
@@ -168,7 +304,7 @@ export default function LogsPage() {
           <EmptyState
             title="No logs match"
             hint={
-              searchInput || levels.size || appId || range !== 'all'
+              searchInput || levels.size || appId || service || environment || host || traceId || range !== 'all'
                 ? 'Try widening the time range or clearing filters.'
                 : 'Logs appear here as soon as an application sends them with its API key.'
             }
@@ -226,6 +362,7 @@ export default function LogsPage() {
           </>
         )}
       </Card>
+      )}
 
       {selected && <LogDrawer log={selected} appName={appNames.get(selected.applicationId)} onClose={() => setSelected(null)} />}
     </>
@@ -277,8 +414,18 @@ function LogDrawer({ log, appName, onClose }: { log: LogEntry; appName?: string;
             ))}
         </dl>
         {log.traceId && (
-          <Link to={`/traces/${log.traceId}`} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
-            View trace {log.traceId}
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+            <Link to={`/traces/${log.traceId}`} className="text-accent hover:underline">
+              View trace
+            </Link>
+            <Link to={`/logs?traceId=${log.traceId}`} className="text-accent hover:underline" onClick={onClose}>
+              All logs in this trace
+            </Link>
+          </div>
+        )}
+        {(log.level === 'Error' || log.level === 'Critical' || log.exception) && (
+          <Link to={`/apm?tab=errors${log.service ? `&service=${encodeURIComponent(log.service)}` : ''}`} className="inline-block text-xs text-accent hover:underline">
+            See this error in APM error tracking
           </Link>
         )}
         {log.exception && (

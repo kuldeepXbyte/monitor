@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using NexGuard.API.Accounts;
 using NexGuard.API.Contracts;
+using NexGuard.API.Retention;
 using NexGuard.API.Security;
 using NexGuard.Domain;
 using NexGuard.Infrastructure;
@@ -11,7 +13,7 @@ namespace NexGuard.API.Controllers;
 
 [ApiController]
 [Authorize]
-public sealed class OrganizationsController(AppDbContext db, SessionService sessions, IAuditLog audit) : ControllerBase
+public sealed class OrganizationsController(AppDbContext db, SessionService sessions, IAuditLog audit, IOptionsSnapshot<RetentionOptions> retention) : ControllerBase
 {
     private const int MaxOrganizationsPerUser = 10;
 
@@ -47,9 +49,32 @@ public sealed class OrganizationsController(AppDbContext db, SessionService sess
     {
         var orgId = User.OrgId();
         var org = await db.Organizations.AsNoTracking().Where(o => o.Id == orgId)
-            .Select(o => new OrganizationDto(o.Id, o.Name, o.CreatedAt, db.OrganizationMembers.Count(m => m.OrganizationId == o.Id)))
+            .Select(o => new { o.Id, o.Name, o.CreatedAt, o.LogRetentionDays, Members = db.OrganizationMembers.Count(m => m.OrganizationId == o.Id) })
             .FirstOrDefaultAsync(ct);
-        return org is null ? NotFound() : org;
+        if (org is null) return NotFound();
+        var r = retention.Value;
+        return new OrganizationDto(org.Id, org.Name, org.CreatedAt, org.Members, r.EffectiveLogDays(org.LogRetentionDays), org.LogRetentionDays is null, r.MaxDays);
+    }
+
+    /// <summary>How many days of logs this organization keeps (1 to the server maximum). Older logs are deleted by the background cleanup.</summary>
+    [HttpPut("api/organization/log-retention")]
+    [Authorize(Policy = Policies.CanAdminister)]
+    public async Task<ActionResult<OrganizationDto>> SetLogRetention(LogRetentionRequest req, CancellationToken ct)
+    {
+        var max = retention.Value.MaxDays;
+        if (req.Days is { } d && (d < 1 || d > max))
+            return BadRequest(new ProblemDetails { Status = 400, Title = $"Log retention must be between 1 and {max} days." });
+
+        var orgId = User.OrgId();
+        var org = await db.Organizations.FirstOrDefaultAsync(o => o.Id == orgId, ct);
+        if (org is null) return NotFound();
+
+        var before = retention.Value.EffectiveLogDays(org.LogRetentionDays);
+        org.LogRetentionDays = req.Days;
+        audit.Record(orgId, AuditActions.LogRetentionChanged, "organization", orgId.ToString(),
+            $"{before} → {retention.Value.EffectiveLogDays(req.Days)} days{(req.Days is null ? " (default)" : "")}");
+        await db.SaveChangesAsync(ct);
+        return await Current(ct);
     }
 
     [HttpPut("api/organization")]
