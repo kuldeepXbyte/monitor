@@ -21,4 +21,6 @@ public static class Policies
     public const string CanWrite = "CanWrite";
     /// <summary>Administrator or Owner: manage members, invitations, organization settings and read the audit log.</summary>
     public const string CanAdminister = "CanAdminister";
+    /// <summary>The platform operator (and, when <c>SuperAdmin:RequireMfa</c> is on, only with MFA enabled). Never granted to impersonation sessions.</summary>
+    public const string SuperAdmin = "SuperAdmin";
 }

@@ -26,6 +26,15 @@ public static class Claims
     public const string Role = "role";
     public const string AppId = "app";
     public const string Env = "env";
+    /// <summary>"1" when the user is the platform super admin (added from the database on every request, never trusted from the token).</summary>
+    public const string SuperAdmin = "sa";
+    /// <summary>"1" when the user has MFA enabled.</summary>
+    public const string Mfa = "mfa";
+    /// <summary>"1" when the token's organization is suspended.</summary>
+    public const string Suspended = "susp";
+    /// <summary>Present only on support (impersonation) tokens: the super admin's user id and email.</summary>
+    public const string Impersonator = "imp";
+    public const string ImpersonatorEmail = "imp_email";
 }
 
 public sealed class TokenService(IOptions<JwtOptions> options)
@@ -44,6 +53,30 @@ public sealed class TokenService(IOptions<JwtOptions> options)
                 new Claim(JwtRegisteredClaimNames.Email, user.Email),
                 new Claim(Claims.OrgId, organizationId.ToString()),
                 new Claim(Claims.Role, role.ToString()),
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
+            ],
+            expires: expires, signingCredentials: creds);
+        return (new JwtSecurityTokenHandler().WriteToken(token), expires);
+    }
+
+    /// <summary>
+    /// A short-lived access token for <paramref name="target"/> issued to a super admin for support. Carries the admin's identity so the
+    /// request gate can make it read-only and every request can be attributed; no refresh token exists for it.
+    /// </summary>
+    public (string Token, DateTime ExpiresAt) CreateImpersonationToken(User target, Guid organizationId, OrgRole role, User admin, TimeSpan lifetime)
+    {
+        var expires = DateTime.UtcNow.Add(lifetime);
+        var creds = new SigningCredentials(SigningKey(_o), SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken(
+            _o.Issuer, _o.Audience,
+            claims:
+            [
+                new Claim(Claims.UserId, target.Id.ToString()),
+                new Claim(JwtRegisteredClaimNames.Email, target.Email),
+                new Claim(Claims.OrgId, organizationId.ToString()),
+                new Claim(Claims.Role, role.ToString()),
+                new Claim(Claims.Impersonator, admin.Id.ToString()),
+                new Claim(Claims.ImpersonatorEmail, admin.Email),
                 new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             ],
             expires: expires, signingCredentials: creds);

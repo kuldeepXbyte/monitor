@@ -45,7 +45,7 @@ A Datadog-inspired observability platform: ingest **logs, metrics and traces** f
 key + standard OpenTelemetry/OTLP), explore them in a web UI, and get **alerts, notifications and incidents**.
 
 Chunks delivered: **1** accounts/apps/API keys/logs · **2** OTLP, traces, metrics ·
-**3** alert rules, notification channels, incidents · **Account management** password recovery, MFA, org/team/roles, invitations, sessions, audit log · **APM** services, requests, errors, slow transactions, database, external services, service map, code insights (derived from spans/logs, no new tables). Next proposed: Chunk 4 (see §6).
+**3** alert rules, notification channels, incidents · **Account management** password recovery, MFA, org/team/roles, invitations, sessions, audit log · **APM** services, requests, errors, slow transactions, database, external services, service map, code insights (derived from spans/logs, no new tables). **Super admin portal** platform operator console (customers, suspension, limits, impersonation, usage, health, maintenance, announcements, platform audit). Next proposed: Chunk 4 (see §6).
 
 ## 3. Architecture in brief
 
@@ -113,7 +113,7 @@ Auth column: **J** = user JWT, **K** = `X-API-Key`, **J+W** = JWT with `CanWrite
 | `PasswordController` | `POST /api/auth/forgot-password` · `reset-password` (–), `POST /api/auth/change-password` (J) | – / J | emailed single-use reset link (always 202; 60 s cooldown); reset and change both end sessions (reset: all, change: all but current) |
 | `MfaController` | `POST /api/auth/mfa/setup` · `enable` · `disable` | J | TOTP enrolment (secret encrypted at rest), returns 10 one-time recovery codes on enable; disable needs password + code. Login with MFA on needs `mfaCode` (401 `code`: `mfa_required`/`mfa_invalid`/`mfa_locked`) |
 | `SessionsController` | `GET /api/auth/sessions`, `DELETE …/{id}`, `POST …/revoke-others` | J | own sessions only (id = refresh-token family); others' ids give 404 |
-| `OrganizationsController` | `GET/POST /api/organizations`, `GET /api/organization`, `PUT /api/organization`, `PUT /api/organization/log-retention` (J+A: days 1..`Retention:MaxLogDays`, null = default, audited), `POST /api/auth/switch-organization` | J (PUT: J+A) | my orgs, create (≤10 per user, caller = Owner), rename, move the session to another org I belong to |
+| `OrganizationsController` | `GET/POST /api/organizations`, `GET /api/organization`, `PUT /api/organization`, `PUT /api/organization/log-retention` (J+A: days 1..`Retention:MaxLogDays` or the organization's own ceiling set by a super admin, null = default, audited), `POST /api/auth/switch-organization` | J (PUT: J+A) | my orgs, create (≤10 per user, caller = Owner), rename, move the session to another org I belong to |
 | `MembersController` | `GET /api/members`, `PUT …/{userId}/role`, `DELETE …/{userId}` | J (writes J+A) | roles via `RolePolicy`; own role can't be changed; last owner can't be demoted/removed (org row lock); removal ends their sessions in this org |
 | `InvitationsController` | `GET/POST /api/invitations`, `DELETE …/{id}` (J+A); `GET …/preview?token=` · `POST …/accept-new-account` (–); `POST …/accept` (J) | mixed | emailed one-time invitation; existing account must be signed in as the invited address; new account is created verified |
 | `AuditLogController` | `GET /api/audit-logs?action=&before=&limit=` | J+A | org's append-only audit trail (exact action or `prefix.`), cursor paging |
@@ -122,6 +122,10 @@ Auth column: **J** = user JWT, **K** = `X-API-Key`, **J+W** = JWT with `CanWrite
 | `IngestController` | `POST /api/ingest/logs` | K | JSON log batch (≤1000 / 2 MB), 202 after durable write |
 | `OtlpController` | `POST /v1/traces` · `/v1/metrics` · `/v1/logs` | K | OTLP/HTTP **protobuf** only, gzip ok, ≤4 MB |
 | `LogsController` | `GET /api/logs`, `GET /api/logs/stats`, `GET /api/logs/facets`, `GET /api/logs/export` | J | search; analytics (volume by level over time, level totals, top services, top warning/error patterns from the newest 5,000); filter values; CSV/NDJSON download (≤ `Logs:MaxExportRows`, header `X-Export-Truncated`, audited as `logs.exported`). Shared filters `applicationId, levels, search, service, environment, host, traceId, from, to`; all go through one `PostgresLogStore.Filtered` so list/stats/export cannot disagree. CSV cells starting `= + - @` get a leading `'` (formula injection) |
+| `AdminCustomersController` | `GET /api/admin/organizations` · `…/{id}`, `POST …/{id}/suspend` · `unsuspend`, `PUT …/{id}/limits`; `GET /api/admin/users` · `…/{id}`, `POST …/{id}/disable` · `enable` · `revoke-sessions` · `impersonate`, `PUT …/{id}/verification` | **SA** | cross-organization customer management. **SA** = `Policies.SuperAdmin`: the user's `IsSuperAdmin` flag (read from the DB every request) and, when `SuperAdmin:RequireMfa`, MFA enabled; never granted to a support session. Suspend/disable need a reason (≥5 chars), impersonate ≥10; super admin accounts cannot be disabled/impersonated here; every change is a `platform_audit_log` row in the same transaction. Impersonation returns a read-only access token (claim `imp`, `SuperAdmin:ImpersonationMinutes`, no refresh cookie) and also writes `support.impersonation` to the customer organization's audit log |
+| `AdminPlatformController` | `GET /api/admin/overview` · `usage?hours=` · `system` · `audit?action=&organizationId=&before=&limit=`; `PUT /api/admin/maintenance`; `GET/POST /api/admin/announcements`, `DELETE …/{id}` (archive) | **SA** | platform analytics (customers, signups, ingestion by hour, incidents), per-organization row counts + table/database sizes, health (DB ping, SMTP, workers, queues), maintenance mode, announcements, platform audit with cursor paging |
+| `AnnouncementsController` | `GET /api/announcements` | J | active announcements for the banner |
+| `AdminMeController` | `GET /api/admin/me` | J | `isSuperAdmin`, `mfaEnabled`, `mfaRequired`, `allowed` (so the UI can ask for MFA) |
 | `ApmController` | `GET /api/apm/services` · `series` · `endpoints` · `slow-transactions` · `errors` · `database` · `external` · `code` · `service-map` | J | read-only APM derived from spans (+ log exceptions). Shared params `applicationId, service, from, to` (default last hour, max 31 days; `service-map` ignores `service`); `endpoints/database/external` take `sort=TotalTime\|Calls\|AvgLatency\|P95\|Errors`, `slow-transactions` takes `minDurationMs`, `errors` takes `recent`, all lists `limit` ≤ 200 |
 | `TracesController` | `GET /api/traces`, `GET /api/traces/{traceId}` | J | trace search, span tree |
 | `MetricsController` | `GET /api/metrics/names`, `GET /api/metrics/query` | J | metric names, bucketed series |
@@ -135,7 +139,7 @@ DTOs/requests live in `Backend/NexGuard.API/Contracts/Contracts.cs` (and small r
 ### 5.2 Data model  (`Backend/NexGuard.Domain`, mapped in `AppDbContext`)
 | Table | Entity (file) | Notes |
 |---|---|---|
-| `organizations`, `users`, `organization_members`, `refresh_tokens` | `Entities.cs` | `organizations.LogRetentionDays` null = server default; roles Viewer<Developer<Administrator<Owner; `users.EmailVerifiedAt` null = cannot sign in |
+| `organizations`, `users`, `organization_members`, `refresh_tokens` | `Entities.cs` | `organizations.LogRetentionDays` null = server default; `organizations` also `IsPlatform` (the operator's own org, excluded from customer counts), `SuspendedAt/SuspendedReason`, super-admin limits `MaxMembers`, `MaxApplications`, `LogRetentionMaxDays` (null = none); `users` also `IsSuperAdmin`, `DisabledAt/DisabledReason`; roles Viewer<Developer<Administrator<Owner; `users.EmailVerifiedAt` null = cannot sign in |
 | `email_verification_tokens` | `EmailVerificationToken` (`Email.cs`) | token hash, expiry, `UsedAt` (consumed or superseded) |
 | `password_reset_tokens` | `PasswordResetToken` (`Email.cs`) | token hash, expiry, `UsedAt` |
 | `mfa_recovery_codes` | `MfaRecoveryCode` (`Accounts.cs`) | SHA-256 of each code, `UsedAt`; `users` also holds `MfaSecretProtected` (Data Protection), `MfaEnabledAt`, `MfaLastUsedStep` (replay guard), `MfaFailedAttempts`, `MfaLockedUntil` |
@@ -150,6 +154,9 @@ DTOs/requests live in `Backend/NexGuard.API/Contracts/Contracts.cs` (and small r
 | `alert_rules` | `AlertRule` (`Alerting.cs`) | signal, comparison, threshold, window, state, `ChannelIds` (uuid[]) |
 | `alert_events` | `AlertEvent` (`Alerting.cs`) | Fired/Resolved transition **and** notification outbox |
 | `incidents` | `Incident` (`Alerting.cs`) | Open → Acknowledged → Resolved |
+| `platform_audit_log` | `PlatformAuditEntry` (`Admin.cs`) | append-only record of super admin actions (actor, `Action` from `PlatformActions`, target, optional organization, detail, IP); written in the same transaction as the change |
+| `platform_settings` | `PlatformSettings` (`Admin.cs`) | single row (check constraint `Id = 1`): `MaintenanceMode`, message, who/when |
+| `announcements` | `Announcement` (`Admin.cs`) | title, body, severity (text), start/end, archived |
 | `DataProtectionKeys` | EF Data Protection | key ring for encrypting channel URLs |
 
 Stores: `PostgresLogStore`, `PostgresTraceStore`, `PostgresMetricStore`, `PostgresApmStore` in `Backend/NexGuard.Infrastructure`. **APM adds no tables**: `IApmStore` (`Domain/Apm.cs`) is computed on the fly by `PostgresApmStore` from `spans` (and `logs` for exceptions) with raw SQL that starts from one tenant-scoped CTE. A *request* = entry span (kind server/consumer, or any root span); *error* = span status Error, an `exception` span event, or a log with an exception (log skipped if its trace already has the span exception); *database* = span with `db.system[.name]`; *external* = client span (kind 3) with a host (`server.address`, `net.peer.name`, `peer.service` or host of `url.full`/`http.url`) that has no child span and no `db.system`; *service map edge* = span whose parent is in another service, plus service→database and service→external; *code insight* = internal span or span with `code.*`, ranked by self time (duration minus direct children, floored at 0). Both old and current OTel attribute names are read.
@@ -162,6 +169,7 @@ Stores: `PostgresLogStore`, `PostgresTraceStore`, `PostgresMetricStore`, `Postgr
 | `20261211102158_AddAlerting` | channels, rules, events, incidents, `DataProtectionKeys` |
 | `20261211110507_AddEmailVerification` | `users.EmailVerifiedAt` (existing users backfilled as verified), `email_verification_tokens`, `email_messages` |
 | `20261214050551_AddLogRetention` | `organizations.LogRetentionDays` (nullable) |
+| `20261214051804_AddSuperAdmin` | organization suspension + limits + `IsPlatform`, user `IsSuperAdmin`/`DisabledAt`, `platform_audit_log`, `platform_settings` (seeded row), `announcements` |
 | `20261214043609_AddAccountManagement` | MFA columns on `users`, `password_reset_tokens`, `mfa_recovery_codes`, `invitations`, `audit_log` |
 
 ### 5.4 Background services  (`Backend/NexGuard.API/Alerting`)
@@ -173,6 +181,17 @@ Stores: `PostgresLogStore`, `PostgresTraceStore`, `PostgresMetricStore`, `Postgr
 | `WebhookSender` | builds Webhook/Slack/Teams payloads, decrypts the channel URL, posts via the SSRF-guarded client |
 | `OutboundPolicy` | address classification + `CreateHandler` (connect-time SSRF guard) |
 | `AlertOptions` | config section `Alerts` |
+
+**Super admin (`Backend/NexGuard.API/Admin`):**
+| Piece | What it does |
+|---|---|
+| `SuperAdminSeeder` | runs after migrations at start (a failure is logged and the API keeps running): creates the configured `SuperAdmin:Email` account (verified, owner of an `IsPlatform` organization) if missing and `SuperAdmin:Password` is ≥ 8 chars; promotes an existing account with that email; **demotes any other super admin**; never changes an existing password; all audited in `platform_audit_log` |
+| `TokenRevalidation` | JWT `OnTokenValidated`, every request: member row must exist, user not disabled, role from DB; adds claims `sa` (super admin, from DB, never for support sessions), `mfa`, `susp` (organization suspended); a support token is valid only while its `imp` admin is still an enabled super admin |
+| `PlatformGateMiddleware` (after authentication) | support sessions: only GET/HEAD/OPTIONS (403 `impersonation_read_only`); maintenance: 503 `maintenance` for `/api` and `/v1` except `/api/auth`, `/api/admin`, `/api/announcements` and super admins; suspended organization: 403 `org_suspended` except `/api/auth`, `/api/organizations`, `/api/announcements`. `PlatformSettingsCache` keeps maintenance state 5 s |
+| `ApiKeyAuthHandler` | refuses keys of a suspended organization (same generic failure as an invalid key) |
+| `OrgLimits` | `MaxMembers` (counts members + pending invitations when inviting, members only when accepting) and `MaxApplications` checks; used by `InvitationsController` and `ApplicationsController` (409 with the reason) |
+| `WorkerStatusRegistry` | in-memory (per process) last run / error / counts of `alert-evaluator`, `email-sender`, `log-retention`; shown in Admin → System |
+| `IPlatformAudit` / `PlatformAudit` | adds a `platform_audit_log` row to the caller's `DbContext` (actor from the token) |
 
 **Email (reusable, `Backend/NexGuard.API/Email`):**
 | Piece | What it does |
@@ -198,6 +217,7 @@ Other API pieces: `DevEnvironment.cs` (Development-only `.env` loader + DB conne
 | `/applications`, `/applications/:id` | `ApplicationPages.tsx` (also exports `useApplications`; tabs: API keys, Integration = curl / C# / OTEL env-var snippets with a `<YOUR_API_KEY>` placeholder) |
 | `/apm?tab=&service=&app=&range=` | `ApmPage.tsx` (filters in the URL; tabs Services, Service map, Requests, Slow transactions, Errors, Database, External services, Code insights; picking a service adds KPIs + throughput/error/latency charts) and `ServiceMap.tsx` (`layoutServiceMap` layered layout, SVG, cycle-safe) |
 | `/logs?view=analytics&traceId=&search=&app=` | `LogsPage.tsx` (Explorer: search, level/app/service/environment/host/custom date filters, live tail = 3 s polling, trace chip, drawer with trace + APM-error links, CSV/NDJSON export; `filterParams` shared by list/analytics/export) and `LogAnalytics.tsx` (Analytics tab: stacked volume chart, level totals, noisiest services, top error patterns) |
+| `/admin/*` | `pages/AdminPages.tsx` (super admins only; asks for MFA when required): Overview (KPIs + growth/ingestion charts), Customers (organizations and users; detail dialogs with suspend, limits, disable, verify, sign-out, "view as" with reason), Usage & storage, System (health, jobs, queues, maintenance), Announcements, Audit log. `components/PlatformBanners.tsx` shows the support-session bar (exit restores the admin by refreshing the cookie), maintenance notice, announcements and the "organization suspended" page; `store/gate.ts`; nav item "Admin" only for super admins |
 | `/traces`, `/traces/:traceId` | `TracePages.tsx` (waterfall) |
 | `/metrics` | `MetricsPage.tsx` (Recharts) |
 | `/alerts` | `AlertPages.tsx` → `AlertsPage` (tabs: Rules, History, Notification channels) |
@@ -223,6 +243,8 @@ Adding a page = route in `App.tsx` + nav item in `Layout.tsx` + a row here.
 | `Proxy:TrustForwardedHeaders`, `Https:Redirect` | false | proxy / HTTPS behaviour |
 | `Alerts:Enabled` / `IntervalSeconds` | true / 30 | background evaluator |
 | `Retention:Enabled` / `IntervalMinutes` / `DefaultLogDays` / `MaxLogDays` / `BatchSize` / `MaxBatchesPerOrganization` | true / 60 / 30 / 365 / 5000 / 100 | log cleanup. **Existing logs older than the default are deleted at the first cycle after upgrade.** `MaxLogDays` stands in for a subscription limit until plans exist |
+| `SuperAdmin:Email` / `Password` / `DisplayName` / `PlatformOrganizationName` | empty / empty / Platform Admin / NexGuard Platform | the platform operator account (see seeder). Dev: `.env` `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`; docker-compose passes the same names. **The password belongs only in `.env`/environment/secret store, never in committed files** and is used only to create the account |
+| `SuperAdmin:RequireMfa` / `ImpersonationMinutes` | true (false in Dev) / 30 | admin API needs MFA on the account; lifetime of a support session (1..120) |
 | `Logs:MaxExportRows` | 50000 | rows per export download |
 | `Alerts:AllowPrivateWebhookTargets` | **false** | SSRF guard off switch; only for local testing |
 | `Alerts:PublicUrl` | empty | link in notifications |
@@ -238,10 +260,11 @@ Adding a page = route in `App.tsx` + nav item in `Layout.tsx` + a row here.
 | `…/AccountTests.cs` | password reset single use + ends sessions + no account probing; MFA required / replay / recovery-code single use / disable needs password+code; MFA lockout; sessions (own only, revoke others); invitation role + single use + invited address only + cross-org; role hierarchy, last owner, org isolation, removed member cut off at once; audit log scoping + admin-only |
 | `…/LogManagementTests.cs` | service/host/exact-trace filters, facets, analytics (levels, buckets, services, numbers-stripped patterns), CSV (quoting + formula-injection guard) and NDJSON export + audit; another organization sees nothing via facets/stats/export; retention deletes only expired logs of the right organization (default vs chosen days), range-checked and admin-only (bite-checked: org filter, CSV guard, tenant scope) |
 | `…/ApmTests.cs` | APM views from a real OTLP multi-service trace (service stats, endpoints, slow threshold, error grouping incl. log exceptions + dedupe, normalised DB statements, external vs instrumented callee, service-map edges, code self time); APM data never crosses organizations and needs login (bite-checked by removing the org filter) |
+| `…/AdminTests.cs` | super admin access (anonymous 401, customer 403, MFA-required refusal); suspension (members 403 `org_suspended`, API key refused, lifted again, audited); disabled user (sign-in 403, existing token dead at once); impersonation (reason required, read-only, no admin rights, no cookie, visible in both audit logs); limits enforced (apps, members, retention ceiling); platform views cover every organization + announcements; `MaintenanceTests`: customers/ingestion 503, sign-in/health/admin unaffected (bite-checked: disabled check, suspended key check, read-only gate) |
 | `…/ApiFactory.cs` | test host: throwaway DB per class; alert + email workers off, private webhooks allowed; `RegisterTenantAsync` does the real register → verify (token read from the outbox) → login |
 | `Frontend/src/test/app.test.tsx`, `telemetry.test.ts`, `serviceMap.test.ts`, `logAnalytics.test.ts` | landing page entry points, login form, single-flight refresh, waterfall row builder, value formatting, service-map layering and cycle safety |
 
-Counts: backend 45, frontend 15.
+Counts: backend 52, frontend 15.
 
 ### 5.8 Packages worth knowing
 - EF Core / Npgsql pinned to exact 10.0.x versions (floating versions caused skew). `Microsoft.Bcl.Cryptography` 10.0.16 fixes NU1903.
@@ -253,6 +276,7 @@ Counts: backend 45, frontend 15.
 
 ### 5.9 Infrastructure
 - `docker-compose.yml`: `postgres` (default) and `--profile full` (`api` + `web`/nginx on 8088). API image: `Backend/NexGuard.API/Dockerfile` (non-root).
+- `docker-compose.yml` passes `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` from `.env` to the API as `SuperAdmin__Email` / `SuperAdmin__Password` (empty = no operator account).
 - `Frontend/nginx.conf`: serves the SPA, proxies `/api/` and `/v1/` to the API, 4 MB body limit, shared `security-headers.conf` (CSP).
 - **External app wired to NexGuard:** `E:\sunshine\StationsPortal2\ServiceStationPortal.Web` (Serilog sink `NexGuardSink` + OpenTelemetry, key set in `Infrastructure/NexGuardSettings.cs`). Its API key is **not** recorded here and must not be committed.
 
@@ -266,6 +290,7 @@ Counts: backend 45, frontend 15.
 | Chunk 2 — OTLP, traces, metrics | done | – |
 | Chunk 3 — alerts, channels, incidents | done | – |
 | **Chunk 4 (proposed)** — `AddNexGuard()` .NET SDK, saved dashboards, partitioning + retention for `logs`/`spans`/`metric_points`, email channel | not started | – |
+| Super admin portal (plan.md §14) | done (partial, see §7) | operator console without billing |
 | Host agent, service map, ClickHouse stores | later | – |
 
 `plan.md` (repo root) is reserved for detailed plans and is currently empty. When a plan is written there, add a one-line row here with its status.
@@ -283,7 +308,12 @@ Counts: backend 45, frontend 15.
 - Unverified accounts are never cleaned up, and a mistyped address cannot be corrected (registering it again gives 409).
 - `docs/ARCHITECTURE.md` and `DEVELOPMENT_STATUS.md` are currently absent from the workspace.
 
+- Super admin: **not built** because the platform has no such concept yet: billing/plans/subscriptions/invoices/revenue/MRR/churn/refunds/tax/payment gateways/discounts/coupons, per-plan features and limits beyond the three manual per-organization limits (members, applications, log-retention ceiling), cost monitoring, support tickets/chat, security threat admin (blocked IPs, brute-force dashboards, anomaly detection), agent/release/update management, email-template editing, multiple admin roles (there is exactly one super admin, set in configuration), admin-set passwords/force password reset, account/organization deletion and data export. Worker status is per API process (in memory), so with several instances Admin → System shows only the instance that answered; no CPU/RAM metrics, no alerting on platform health; per-organization usage counts rows (no bytes) and "active" = an API key used in 7 days. Disabled workers show as `degraded`.
+- Super admin: a support session ends when the browser reloads (no refresh token); the admin's own session is restored from its cookie. Maintenance mode blocks ingestion (exporters retry) rather than queueing. A suspended organization's already-running background alerts still evaluate. The seeded password is a starting value: it is never reset by configuration, so rotate it in the app. The dev admin account was created from `.env` on 2026-12-14 with MFA not yet enabled (`RequireMfa` is false in Development).
+- Disabled and unverified lists are not paged by cursor (page numbers; ok at current scale).
+
 ## 8. Changelog (newest first, one line per task)
+- 2026-12-14 — Super admin portal: configured platform operator account (`SuperAdmin:*`, seeded at start, MFA required outside Development), `/admin` console (overview + growth, customers/organizations/users, suspend/disable/verify/sign-out, per-organization limits, read-only audited impersonation, usage + storage, system health/jobs/queues, maintenance mode, announcements, platform audit log), request gate (suspension, maintenance, read-only support sessions), per-request disabled-user/role/MFA revalidation, migration `AddSuperAdmin`; 6 backend tests (bite-checked) → 52 total. Dev account created in the dev database from the git-ignored `.env`; UI built/typechecked but not exercised in a real browser; the running API must be restarted to pick up the endpoints.
 - 2026-12-14 — Log management: service/environment/host/exact-trace/custom-date filters + facets, Analytics tab (`/api/logs/stats`), CSV/NDJSON export (audited, formula-injection safe), per-organization log retention (`RetentionWorker`, Settings control, `PUT /api/organization/log-retention`, migration `AddLogRetention`; **default 30 days will delete older existing logs at first run**), log→trace→APM-error links; search/alerts/levels/live tail already existed. 3 backend tests (bite-checked) + 1 frontend test file. UI typechecked/built but not exercised in a real browser.
 - 2026-12-14 — APM: new `/apm` page and `/api/apm/*` (services with p50/p95/p99 + throughput + error rate, requests, slow transactions vs typical, error tracking from spans and logs, database statements, external services, service map, code self-time insights), computed from existing `spans`/`logs` by `PostgresApmStore` (no migration); 2 backend tests (bite-checked) + 1 frontend test file; plan.md §2 already carried a ✅ before this work. UI built and typechecked but not exercised in a real browser (no browser tool); running API must be restarted to pick up the endpoints.
 - 2026-12-14 — Account management: password recovery (reset link + change), TOTP MFA with recovery codes and lockout, sessions list/revoke, organization rename/create/switch, members + role hierarchy (last-owner guard), email invitations (existing and new accounts), append-only audit log (auth, org, members, apps, keys, channels, rules), application edit/move-environment (`PUT`), Settings page + auth pages; JWT role now re-read from membership per request; `App:PublicUrl` always required; migration `AddAccountManagement`; 7 new tests (bite-checked); `qrcode.react` added. UI not checked in a real browser (no browser tool in this session).

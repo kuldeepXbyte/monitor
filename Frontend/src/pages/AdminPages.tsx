@@ -1,0 +1,730 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import clsx from 'clsx'
+import { useState, type ReactNode } from 'react'
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Modal, PageHeader, Skeleton, selectClass, timeAgo } from '../components/ui'
+import { api, errorMessage } from '../lib/api'
+import type {
+  AdminMe, AdminOrg, AdminOrgDetail, AdminOverview, AdminSystem, AdminUsageReport, AdminUser, AdminUserDetail, Announcement,
+  AnnouncementSeverity, PlatformAuditPage,
+} from '../lib/adminTypes'
+import type { AuthResponse, Paged } from '../lib/types'
+import { useAuth } from '../store/auth'
+import { toast } from '../store/ui'
+
+const n = (v: number) => v.toLocaleString()
+const bytes = (b: number) => {
+  if (b < 1024) return `${b} B`
+  const u = ['KB', 'MB', 'GB', 'TB']
+  let i = -1
+  let v = b
+  do { v /= 1024; i++ } while (v >= 1024 && i < u.length - 1)
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${u[i]}`
+}
+const duration = (s: number) => {
+  if (s < 90) return `${Math.round(s)} s`
+  if (s < 5400) return `${Math.round(s / 60)} min`
+  if (s < 172_800) return `${(s / 3600).toFixed(1)} h`
+  return `${(s / 86_400).toFixed(1)} d`
+}
+const day = (iso: string) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
+
+const TABS = [
+  { to: '/admin', label: 'Overview', end: true },
+  { to: '/admin/customers', label: 'Customers', end: false },
+  { to: '/admin/usage', label: 'Usage & storage', end: false },
+  { to: '/admin/system', label: 'System', end: false },
+  { to: '/admin/announcements', label: 'Announcements', end: false },
+  { to: '/admin/audit', label: 'Audit log', end: false },
+]
+
+/** The platform operator's console. Only rendered for super admins; the API enforces the same rule on every call. */
+export default function AdminPages() {
+  const user = useAuth((s) => s.user)
+  const me = useQuery({
+    queryKey: ['admin-me'],
+    queryFn: async () => (await api.get<AdminMe>('/admin/me')).data,
+    enabled: !!user?.isSuperAdmin && !user.impersonatedBy,
+  })
+
+  if (!user?.isSuperAdmin || user.impersonatedBy) return <Navigate to="/overview" replace />
+  if (me.isLoading) return <Skeleton className="h-6 w-48" />
+  if (me.error) return <ErrorState message={errorMessage(me.error)} onRetry={() => void me.refetch()} />
+  if (!me.data?.allowed)
+    return (
+      <Card className="mx-auto mt-10 max-w-lg p-6">
+        <h1 className="mb-2 text-base font-semibold">Turn on two-factor authentication first</h1>
+        <p className="mb-4 text-[13px] text-muted">
+          The platform admin portal can see every customer, so it is only available to accounts that have two-factor authentication enabled.
+        </p>
+        <Link to="/settings?tab=security"><Button variant="primary">Set up two-factor authentication</Button></Link>
+      </Card>
+    )
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="Platform admin" subtitle="Customers, usage, health and platform-wide controls. Every change here is written to the audit log." />
+      <nav className="flex flex-wrap gap-1 border-b border-line" aria-label="Admin sections">
+        {TABS.map((t) => (
+          <NavLink
+            key={t.to}
+            to={t.to}
+            end={t.end}
+            className={({ isActive }) => clsx('-mb-px border-b-2 px-3 py-2 text-[13px]', isActive ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}
+          >
+            {t.label}
+          </NavLink>
+        ))}
+      </nav>
+      <Routes>
+        <Route index element={<OverviewTab />} />
+        <Route path="customers" element={<CustomersTab />} />
+        <Route path="usage" element={<UsageTab />} />
+        <Route path="system" element={<SystemTab />} />
+        <Route path="announcements" element={<AnnouncementsTab />} />
+        <Route path="audit" element={<AuditTab />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
+      </Routes>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- shared bits
+
+function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: string; tone?: 'red' }) {
+  return (
+    <Card className="p-3">
+      <div className="text-[11px] uppercase tracking-wide text-muted">{label}</div>
+      <div className={clsx('font-mono text-xl font-semibold tabular-nums', tone === 'red' && 'text-red-500')}>{value}</div>
+      {hint && <div className="text-[11px] text-muted">{hint}</div>}
+    </Card>
+  )
+}
+
+function Loading() {
+  return <Card className="p-4"><Skeleton className="h-40 w-full" /></Card>
+}
+
+const th = 'px-3 py-2 text-left text-[11px] font-medium uppercase tracking-wide text-muted'
+const td = 'px-3 py-2 align-top text-[13px]'
+
+/** Asks for the written reason that every sensitive action requires (it is stored in the audit log). */
+function ReasonDialog({ title, intro, confirmLabel, minLength = 5, danger, onClose, onConfirm }: {
+  title: string; intro: ReactNode; confirmLabel: string; minLength?: number; danger?: boolean
+  onClose: () => void; onConfirm: (reason: string) => Promise<unknown>
+}) {
+  const [reason, setReason] = useState('')
+  const m = useMutation({ mutationFn: () => onConfirm(reason.trim()), onSuccess: onClose, onError: (e) => toast.error(errorMessage(e)) })
+  const ok = reason.trim().length >= minLength
+  return (
+    <Modal title={title} onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-[13px] text-muted">{intro}</p>
+        <label className="block text-[13px]">
+          <span className="mb-1 block text-muted">Reason (recorded in the audit log, min. {minLength} characters)</span>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} className="w-full rounded-md border border-line bg-panel p-2 text-[13px]" />
+        </label>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant={danger ? 'danger' : 'primary'} disabled={!ok} loading={m.isPending} onClick={() => m.mutate()}>{confirmLabel}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function Pager({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage: (p: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / pageSize))
+  return (
+    <div className="flex items-center justify-between border-t border-line px-3 py-2 text-[12px] text-muted">
+      <span>{n(total)} total</span>
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
+        <span>Page {page} of {pages}</span>
+        <Button variant="ghost" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- overview
+
+function OverviewTab() {
+  const q = useQuery({ queryKey: ['admin-overview'], queryFn: async () => (await api.get<AdminOverview>('/admin/overview')).data, refetchInterval: 60_000 })
+  if (q.isLoading) return <Loading />
+  if (q.error) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
+  const o = q.data!
+  const growth = o.customerGrowth.map((d, i) => ({ day: day(d.day), customers: d.count, organizations: o.organizationGrowth[i]?.count ?? 0 }))
+  const ingest = o.ingestionByHour.map((h) => ({ hour: new Date(h.hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), logs: h.logs, spans: h.spans, metrics: h.metricPoints }))
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Customers" value={n(o.customers)} hint={`${n(o.verifiedCustomers)} verified · ${n(o.disabledCustomers)} disabled`} />
+        <Stat label="New customers" value={n(o.newCustomers7d)} hint={`last 7 days · ${n(o.newCustomers30d)} in 30 days`} />
+        <Stat label="Organizations" value={n(o.organizations)} hint={`${n(o.activeOrganizations7d)} sent data in 7 days`} />
+        <Stat label="Suspended" value={n(o.suspendedOrganizations)} tone={o.suspendedOrganizations ? 'red' : undefined} hint={`${n(o.newOrganizations30d)} new organizations in 30 days`} />
+        <Stat label="Logs (24 h)" value={n(o.ingestion24h.logs)} />
+        <Stat label="Spans (24 h)" value={n(o.ingestion24h.spans)} />
+        <Stat label="Metric points (24 h)" value={n(o.ingestion24h.metricPoints)} />
+        <Stat label="Open incidents" value={n(o.openIncidents)} hint={`${n(o.firingRules)} alert rules firing`} tone={o.openIncidents ? 'red' : undefined} />
+      </div>
+      <Card className="p-4">
+        <div className="mb-2 text-[11px] uppercase tracking-wide text-muted">Sign-ups and new organizations · last 30 days</div>
+        <div className="h-52" role="img" aria-label="Line chart of daily sign-ups and new organizations">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={growth} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke="var(--line)" vertical={false} />
+              <XAxis dataKey="day" stroke="var(--muted)" fontSize={10} tickLine={false} interval={4} />
+              <YAxis stroke="var(--muted)" fontSize={10} tickLine={false} allowDecimals={false} width={32} />
+              <Tooltip contentStyle={{ background: 'var(--panel)', border: '1px solid var(--line)', fontSize: 12 }} />
+              <Line type="monotone" dataKey="customers" name="Customers" stroke="#38bdf8" strokeWidth={2} dot={false} />
+              <Line type="monotone" dataKey="organizations" name="Organizations" stroke="#a78bfa" strokeWidth={2} dot={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
+      <Card className="p-4">
+        <div className="mb-2 text-[11px] uppercase tracking-wide text-muted">Platform-wide ingestion · last 24 hours</div>
+        <div className="h-52" role="img" aria-label="Stacked bar chart of hourly ingestion">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={ingest} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke="var(--line)" vertical={false} />
+              <XAxis dataKey="hour" stroke="var(--muted)" fontSize={10} tickLine={false} interval={2} />
+              <YAxis stroke="var(--muted)" fontSize={10} tickLine={false} width={44} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} />
+              <Tooltip contentStyle={{ background: 'var(--panel)', border: '1px solid var(--line)', fontSize: 12 }} />
+              <Bar dataKey="logs" name="Logs" stackId="a" fill="#38bdf8" />
+              <Bar dataKey="spans" name="Spans" stackId="a" fill="#a78bfa" />
+              <Bar dataKey="metrics" name="Metric points" stackId="a" fill="#34d399" />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- customers
+
+function CustomersTab() {
+  const [view, setView] = useState<'orgs' | 'users'>('orgs')
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState('')
+  const [page, setPage] = useState(1)
+  const [org, setOrg] = useState<string | null>(null)
+  const [usr, setUsr] = useState<string | null>(null)
+
+  const params = { search: search.trim() || undefined, status: status || undefined, page, pageSize: 25 }
+  const orgs = useQuery({
+    queryKey: ['admin-orgs', params], enabled: view === 'orgs',
+    queryFn: async () => (await api.get<Paged<AdminOrg>>('/admin/organizations', { params })).data,
+  })
+  const users = useQuery({
+    queryKey: ['admin-users', params], enabled: view === 'users',
+    queryFn: async () => (await api.get<Paged<AdminUser>>('/admin/users', { params })).data,
+  })
+  const list = view === 'orgs' ? orgs : users
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex rounded-md border border-line p-0.5" role="group" aria-label="Customer view">
+          {(['orgs', 'users'] as const).map((v) => (
+            <button key={v} aria-pressed={view === v} onClick={() => { setView(v); setStatus(''); setPage(1) }}
+              className={clsx('h-7 rounded px-3 text-[13px]', view === v ? 'bg-panel2 text-fg' : 'text-muted hover:text-fg')}>
+              {v === 'orgs' ? 'Organizations' : 'Users'}
+            </button>
+          ))}
+        </div>
+        <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder={view === 'orgs' ? 'Search name or owner email' : 'Search email or name'}
+          aria-label="Search" className="h-8 w-64 rounded-md border border-line bg-panel px-2 text-[13px]" />
+        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter" className={selectClass}>
+          <option value="">All</option>
+          {view === 'orgs'
+            ? <><option value="active">Active</option><option value="suspended">Suspended</option></>
+            : <><option value="active">Active</option><option value="disabled">Disabled</option><option value="unverified">Unverified</option><option value="admin">Platform admins</option></>}
+        </select>
+      </div>
+
+      {list.isLoading ? <Loading /> : list.error ? <ErrorState message={errorMessage(list.error)} onRetry={() => void list.refetch()} /> : (
+        <Card className="overflow-x-auto p-0">
+          {!list.data?.items.length ? <EmptyState title="Nothing matches" hint="Try another search or filter." /> : view === 'orgs' ? (
+            <table className="w-full">
+              <thead><tr><th className={th}>Organization</th><th className={th}>Owner</th><th className={th}>Members</th><th className={th}>Apps</th><th className={th}>Last data</th><th className={th}>Status</th></tr></thead>
+              <tbody>
+                {orgs.data!.items.map((o) => (
+                  <tr key={o.id} className="cursor-pointer border-t border-line hover:bg-panel2" onClick={() => setOrg(o.id)}>
+                    <td className={td}><button className="text-left font-medium text-accent hover:underline" onClick={() => setOrg(o.id)}>{o.name}</button>{o.isPlatform && <> <Badge tone="purple">platform</Badge></>}</td>
+                    <td className={td}>{o.ownerEmail ?? '—'}</td>
+                    <td className={td}>{o.members}</td>
+                    <td className={td}>{o.applications}</td>
+                    <td className={td}>{o.lastIngestAt ? timeAgo(o.lastIngestAt) : 'never'}</td>
+                    <td className={td}>{o.suspendedAt ? <Badge tone="red">suspended</Badge> : <Badge tone="green">active</Badge>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="w-full">
+              <thead><tr><th className={th}>User</th><th className={th}>Joined</th><th className={th}>Orgs</th><th className={th}>Last sign-in</th><th className={th}>Status</th></tr></thead>
+              <tbody>
+                {users.data!.items.map((u) => (
+                  <tr key={u.id} className="cursor-pointer border-t border-line hover:bg-panel2" onClick={() => setUsr(u.id)}>
+                    <td className={td}><button className="text-left font-medium text-accent hover:underline" onClick={() => setUsr(u.id)}>{u.email}</button><div className="text-[11px] text-muted">{u.displayName}</div></td>
+                    <td className={td}>{day(u.createdAt)}</td>
+                    <td className={td}>{u.organizations}</td>
+                    <td className={td}>{u.lastActiveAt ? timeAgo(u.lastActiveAt) : 'never'}</td>
+                    <td className={td}>
+                      <div className="flex flex-wrap gap-1">
+                        {u.isSuperAdmin && <Badge tone="purple">platform admin</Badge>}
+                        {u.disabledAt ? <Badge tone="red">disabled</Badge> : <Badge tone="green">active</Badge>}
+                        {!u.emailVerifiedAt && <Badge tone="amber">unverified</Badge>}
+                        {u.mfaEnabled && <Badge tone="blue">MFA</Badge>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {list.data && <Pager page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={setPage} />}
+        </Card>
+      )}
+      {org && <OrgDialog id={org} onClose={() => setOrg(null)} onOpenUser={(id) => { setOrg(null); setView('users'); setUsr(id) }} />}
+      {usr && <UserDialog id={usr} onClose={() => setUsr(null)} onOpenOrg={(id) => { setUsr(null); setView('orgs'); setOrg(id) }} />}
+    </div>
+  )
+}
+
+function OrgDialog({ id, onClose, onOpenUser }: { id: string; onClose: () => void; onOpenUser: (userId: string) => void }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['admin-org', id], queryFn: async () => (await api.get<AdminOrgDetail>(`/admin/organizations/${id}`)).data })
+  const [dialog, setDialog] = useState<'suspend' | null>(null)
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['admin-org', id] }); void qc.invalidateQueries({ queryKey: ['admin-orgs'] }) }
+
+  const unsuspend = useMutation({
+    mutationFn: async () => api.post(`/admin/organizations/${id}/unsuspend`),
+    onSuccess: () => { toast.success('Organization reactivated'); refresh() },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const d = q.data
+  return (
+    <Modal title={d ? d.organization.name : 'Organization'} onClose={onClose} wide>
+      {q.isLoading ? <Skeleton className="h-40 w-full" /> : q.error ? <ErrorState message={errorMessage(q.error)} /> : d && (
+        <div className="space-y-4 text-[13px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-muted">Created {day(d.organization.createdAt)} · owner {d.organization.ownerEmail ?? '—'}</div>
+            {d.organization.isPlatform ? <Badge tone="purple">platform organization</Badge> : d.organization.suspendedAt
+              ? <Button loading={unsuspend.isPending} onClick={() => unsuspend.mutate()}>Reactivate</Button>
+              : <Button variant="danger" onClick={() => setDialog('suspend')}>Suspend…</Button>}
+          </div>
+          {d.organization.suspendedAt && (
+            <div className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-red-600 dark:text-red-400">
+              Suspended {timeAgo(d.organization.suspendedAt)}: {d.organization.suspendedReason}. Members cannot use the app and API keys are refused.
+            </div>
+          )}
+          <div className="grid grid-cols-3 gap-2">
+            <Stat label="Logs (24 h)" value={n(d.usage24h.logs)} />
+            <Stat label="Spans (24 h)" value={n(d.usage24h.spans)} />
+            <Stat label="Metrics (24 h)" value={n(d.usage24h.metricPoints)} />
+          </div>
+          <LimitsForm orgId={id} limits={d.limits} usage={{ members: d.organization.members, apps: d.organization.applications }} onSaved={refresh} />
+          <section>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Members ({d.members.length})</h3>
+            <ul className="divide-y divide-line rounded-md border border-line">
+              {d.members.map((m) => (
+                <li key={m.userId} className="flex items-center justify-between gap-2 px-2 py-1.5">
+                  <button className="text-left text-accent hover:underline" onClick={() => onOpenUser(m.userId)}>{m.email}</button>
+                  <span className="flex gap-1"><Badge>{m.role}</Badge>{m.disabled && <Badge tone="red">disabled</Badge>}{m.mfaEnabled && <Badge tone="blue">MFA</Badge>}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Applications ({d.applications.length})</h3>
+            {d.applications.length === 0 ? <div className="text-muted">None.</div> : (
+              <ul className="divide-y divide-line rounded-md border border-line">
+                {d.applications.map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-2 px-2 py-1.5">
+                    <span>{a.name} <span className="text-muted">· {a.environment}</span></span>
+                    <span className="flex gap-1 text-muted">{a.archived ? <Badge>archived</Badge> : <>{a.activeKeys} key(s) · {a.lastKeyUseAt ? `used ${timeAgo(a.lastKeyUseAt)}` : 'never used'}</>}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Recent activity in this organization</h3>
+            {d.recentActivity.length === 0 ? <div className="text-muted">Nothing recorded.</div> : (
+              <ul className="space-y-0.5 text-[12px]">
+                {d.recentActivity.map((e) => <li key={e.id}><span className="text-muted">{timeAgo(e.timestamp)}</span> {e.actorEmail ?? 'system'} · <code>{e.action}</code> {e.detail}</li>)}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+      {dialog === 'suspend' && (
+        <ReasonDialog title="Suspend organization" danger confirmLabel="Suspend" onClose={() => setDialog(null)}
+          intro="Every member is locked out at once and its API keys are refused until you reactivate it. No data is deleted."
+          onConfirm={async (reason) => { await api.post(`/admin/organizations/${id}/suspend`, { reason }); toast.success('Organization suspended'); refresh() }} />
+      )}
+    </Modal>
+  )
+}
+
+function LimitsForm({ orgId, limits, usage, onSaved }: {
+  orgId: string; limits: AdminOrgDetail['limits']; usage: { members: number; apps: number }; onSaved: () => void
+}) {
+  const [members, setMembers] = useState(limits.maxMembers?.toString() ?? '')
+  const [apps, setApps] = useState(limits.maxApplications?.toString() ?? '')
+  const [retention, setRetention] = useState(limits.logRetentionMaxDays?.toString() ?? '')
+  const toNum = (s: string) => (s.trim() === '' ? null : Number(s))
+  const save = useMutation({
+    mutationFn: async () => api.put(`/admin/organizations/${orgId}/limits`, { maxMembers: toNum(members), maxApplications: toNum(apps), logRetentionMaxDays: toNum(retention) }),
+    onSuccess: () => { toast.success('Limits saved'); onSaved() },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <section>
+      <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Limits (leave empty for no limit)</h3>
+      <div className="grid grid-cols-3 gap-2">
+        <Field label={`Max members (now ${usage.members})`} type="number" min={1} value={members} onChange={(e) => setMembers(e.target.value)} />
+        <Field label={`Max applications (now ${usage.apps})`} type="number" min={1} value={apps} onChange={(e) => setApps(e.target.value)} />
+        <Field label={`Log retention ceiling, days (max ${limits.serverMaxLogRetentionDays})`} type="number" min={1} max={limits.serverMaxLogRetentionDays} value={retention} onChange={(e) => setRetention(e.target.value)} />
+      </div>
+      <div className="mt-1 flex items-center justify-between text-[12px] text-muted">
+        <span>Effective log retention now: {limits.logRetentionDays} days. Lowering the ceiling deletes older logs at the next cleanup. Existing members/apps above a new limit are kept.</span>
+        <Button variant="primary" loading={save.isPending} onClick={() => save.mutate()}>Save limits</Button>
+      </div>
+    </section>
+  )
+}
+
+function UserDialog({ id, onClose, onOpenOrg }: { id: string; onClose: () => void; onOpenOrg: (orgId: string) => void }) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const q = useQuery({ queryKey: ['admin-user', id], queryFn: async () => (await api.get<AdminUserDetail>(`/admin/users/${id}`)).data })
+  const [dialog, setDialog] = useState<'disable' | 'impersonate' | null>(null)
+  const [orgId, setOrgId] = useState('')
+  const refresh = () => { void qc.invalidateQueries({ queryKey: ['admin-user', id] }); void qc.invalidateQueries({ queryKey: ['admin-users'] }) }
+  const act = useMutation({
+    mutationFn: async (a: () => Promise<unknown>) => a(),
+    onSuccess: () => { toast.success('Done'); refresh() },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const d = q.data
+  const u = d?.user
+
+  async function impersonate(reason: string) {
+    const { data } = await api.post<AuthResponse>(`/admin/users/${id}/impersonate`, { organizationId: orgId || null, reason })
+    qc.clear() // the admin's cached data must not leak into the customer's view
+    useAuth.getState().setSession(data)
+    navigate('/overview')
+  }
+
+  return (
+    <Modal title={u ? u.email : 'User'} onClose={onClose} wide>
+      {q.isLoading ? <Skeleton className="h-40 w-full" /> : q.error ? <ErrorState message={errorMessage(q.error)} /> : d && u && (
+        <div className="space-y-4 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted">{u.displayName} · joined {day(u.createdAt)}</span>
+            {u.isSuperAdmin && <Badge tone="purple">platform admin</Badge>}
+            {u.disabledAt ? <Badge tone="red">disabled</Badge> : <Badge tone="green">active</Badge>}
+            {u.emailVerifiedAt ? <Badge tone="green">email verified</Badge> : <Badge tone="amber">email not verified</Badge>}
+            {u.mfaEnabled && <Badge tone="blue">MFA</Badge>}
+          </div>
+          {u.disabledAt && <div className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-red-600 dark:text-red-400">Disabled {timeAgo(u.disabledAt)}: {u.disabledReason}</div>}
+
+          {u.isSuperAdmin ? (
+            <div className="text-muted">Platform admin accounts are managed through server configuration and cannot be changed here.</div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {u.disabledAt
+                ? <Button onClick={() => act.mutate(() => api.post(`/admin/users/${id}/enable`))}>Enable account</Button>
+                : <Button variant="danger" onClick={() => setDialog('disable')}>Disable account…</Button>}
+              <Button onClick={() => act.mutate(() => api.put(`/admin/users/${id}/verification`, { verified: !u.emailVerifiedAt }))}>
+                {u.emailVerifiedAt ? 'Mark email unverified' : 'Mark email verified'}
+              </Button>
+              <Button onClick={() => act.mutate(() => api.post(`/admin/users/${id}/revoke-sessions`))}>Sign out everywhere</Button>
+              {!u.disabledAt && d.memberships.length > 0 && <Button variant="primary" onClick={() => setDialog('impersonate')}>View as this user…</Button>}
+            </div>
+          )}
+
+          <section>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Organizations</h3>
+            <ul className="divide-y divide-line rounded-md border border-line">
+              {d.memberships.map((m) => (
+                <li key={m.organizationId} className="flex items-center justify-between gap-2 px-2 py-1.5">
+                  <button className="text-left text-accent hover:underline" onClick={() => onOpenOrg(m.organizationId)}>{m.organizationName}</button>
+                  <span className="flex gap-1"><Badge>{m.role}</Badge>{m.organizationSuspended && <Badge tone="red">suspended</Badge>}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Active sessions ({d.sessions.length})</h3>
+            {d.sessions.length === 0 ? <div className="text-muted">No active sessions.</div> : (
+              <ul className="space-y-0.5 text-[12px]">
+                {d.sessions.map((s) => <li key={s.familyId}>Started {timeAgo(s.createdAt)} · {s.ip ?? 'unknown IP'} · <span className="text-muted">{s.userAgent ?? ''}</span></li>)}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+      {dialog === 'disable' && (
+        <ReasonDialog title="Disable account" danger confirmLabel="Disable" onClose={() => setDialog(null)}
+          intro="The user is signed out everywhere and cannot sign in until you enable the account again. Their data and organizations are not touched."
+          onConfirm={async (reason) => { await api.post(`/admin/users/${id}/disable`, { reason }); toast.success('Account disabled'); refresh() }} />
+      )}
+      {dialog === 'impersonate' && d && (
+        <ReasonDialog title="View as this user" confirmLabel="Start support session" minLength={10} onClose={() => setDialog(null)}
+          intro={<>
+            You will see the product exactly as {u?.email} does, <b>read-only</b>, for a short time. The reason is recorded in the platform audit log and in the customer&apos;s own audit log.
+            {d.memberships.length > 1 && (
+              <select value={orgId} onChange={(e) => setOrgId(e.target.value)} aria-label="Organization to open" className={clsx(selectClass, 'mt-2 block w-full')}>
+                <option value="">First organization</option>
+                {d.memberships.map((m) => <option key={m.organizationId} value={m.organizationId}>{m.organizationName}</option>)}
+              </select>
+            )}
+          </>}
+          onConfirm={impersonate} />
+      )}
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- usage
+
+function UsageTab() {
+  const [hours, setHours] = useState(24)
+  const q = useQuery({ queryKey: ['admin-usage', hours], queryFn: async () => (await api.get<AdminUsageReport>('/admin/usage', { params: { hours } })).data })
+  if (q.isLoading) return <Loading />
+  if (q.error) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
+  const u = q.data!
+  const max = Math.max(1, ...u.storage.map((s) => s.bytes))
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-[13px]">
+        <span className="text-muted">Window</span>
+        <select value={hours} onChange={(e) => setHours(Number(e.target.value))} aria-label="Window" className={selectClass}>
+          <option value={1}>Last hour</option><option value={24}>Last 24 hours</option><option value={168}>Last 7 days</option><option value={720}>Last 30 days</option>
+        </select>
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Logs" value={n(u.totals.logs)} /><Stat label="Spans" value={n(u.totals.spans)} />
+        <Stat label="Metric points" value={n(u.totals.metricPoints)} /><Stat label="Database size" value={bytes(u.databaseBytes)} />
+      </div>
+      <Card className="overflow-x-auto p-0">
+        <div className="px-3 pt-3 text-[11px] uppercase tracking-wide text-muted">Heaviest organizations</div>
+        {u.organizations.length === 0 ? <EmptyState title="No data in this window" /> : (
+          <table className="w-full">
+            <thead><tr><th className={th}>Organization</th><th className={th}>Logs</th><th className={th}>Spans</th><th className={th}>Metric points</th><th className={th}>Total</th></tr></thead>
+            <tbody>
+              {u.organizations.map((r) => (
+                <tr key={r.organizationId} className="border-t border-line">
+                  <td className={td}>{r.name} {r.suspended && <Badge tone="red">suspended</Badge>}</td>
+                  <td className={td}>{n(r.logs)}</td><td className={td}>{n(r.spans)}</td><td className={td}>{n(r.metricPoints)}</td>
+                  <td className={clsx(td, 'font-semibold')}>{n(r.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      <Card className="p-3">
+        <div className="mb-2 text-[11px] uppercase tracking-wide text-muted">Largest tables (data + indexes)</div>
+        <ul className="space-y-1">
+          {u.storage.map((s) => (
+            <li key={s.name} className="flex items-center gap-2 text-[12px]">
+              <span className="w-44 truncate font-mono">{s.name}</span>
+              <span className="h-2 flex-1 rounded bg-panel2"><span className="block h-2 rounded bg-accent" style={{ width: `${(s.bytes / max) * 100}%` }} /></span>
+              <span className="w-16 text-right tabular-nums text-muted">{bytes(s.bytes)}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- system
+
+const STATUS_TONE = { ok: 'green', degraded: 'amber', down: 'red' } as const
+
+function SystemTab() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['admin-system'], queryFn: async () => (await api.get<AdminSystem>('/admin/system')).data, refetchInterval: 15_000 })
+  const [message, setMessage] = useState('')
+  const maintenance = useMutation({
+    mutationFn: async (enabled: boolean) => api.put('/admin/maintenance', { enabled, message: message.trim() || null }),
+    onSuccess: () => { toast.success('Maintenance setting saved'); void qc.invalidateQueries({ queryKey: ['admin-system'] }) },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  if (q.isLoading) return <Loading />
+  if (q.error) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
+  const s = q.data!
+  return (
+    <div className="space-y-3">
+      <Card className="p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <div className="text-[11px] uppercase tracking-wide text-muted">Service health</div>
+          <div className="text-[11px] text-muted">{s.environment} · {s.runtime} · up {duration(s.uptimeSeconds)}</div>
+        </div>
+        <ul className="divide-y divide-line">
+          {s.components.map((c) => (
+            <li key={c.name} className="flex items-center justify-between gap-3 py-1.5 text-[13px]">
+              <span>{c.name}</span>
+              <span className="flex items-center gap-2 text-right text-[12px] text-muted">{c.detail}<Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge></span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <div className="grid gap-3 md:grid-cols-2">
+        <Card className="overflow-x-auto p-0">
+          <div className="px-3 pt-3 text-[11px] uppercase tracking-wide text-muted">Background jobs (this server)</div>
+          <table className="w-full">
+            <thead><tr><th className={th}>Job</th><th className={th}>Last run</th><th className={th}>Runs</th><th className={th}>Failures</th></tr></thead>
+            <tbody>
+              {s.workers.map((w) => (
+                <tr key={w.name} className="border-t border-line">
+                  <td className={td}>{w.name} {!w.enabled && <Badge>disabled</Badge>}{w.lastError && <div className="max-w-[260px] truncate text-[11px] text-red-500" title={w.lastError}>{w.lastError}</div>}</td>
+                  <td className={td}>{w.lastRunAt ? timeAgo(w.lastRunAt) : '—'}<div className="text-[11px] text-muted">every {duration(w.intervalSeconds)}</div></td>
+                  <td className={td}>{n(w.runs)}</td><td className={clsx(td, w.failures && 'text-red-500')}>{n(w.failures)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+        <Card className="overflow-x-auto p-0">
+          <div className="px-3 pt-3 text-[11px] uppercase tracking-wide text-muted">Queues</div>
+          <table className="w-full">
+            <thead><tr><th className={th}>Queue</th><th className={th}>Pending</th><th className={th}>Failed</th><th className={th}>Oldest waiting</th></tr></thead>
+            <tbody>
+              {s.queues.map((x) => (
+                <tr key={x.name} className="border-t border-line">
+                  <td className={td}>{x.name}</td><td className={td}>{n(x.pending)}</td>
+                  <td className={clsx(td, x.failed && 'text-red-500')}>{n(x.failed)}</td>
+                  <td className={td}>{x.oldestPendingSeconds == null ? '—' : duration(x.oldestPendingSeconds)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+      <Card className="space-y-2 p-3">
+        <div className="flex items-center justify-between">
+          <div className="text-[11px] uppercase tracking-wide text-muted">Maintenance mode</div>
+          {s.maintenanceMode ? <Badge tone="amber">ON</Badge> : <Badge tone="green">off</Badge>}
+        </div>
+        <p className="text-[13px] text-muted">
+          While on, customers get a &ldquo;maintenance&rdquo; response from every API call, including data ingestion (exporters retry). Sign-in, announcements and this portal keep working.
+        </p>
+        <Field label="Message shown to customers" value={message} onChange={(e) => setMessage(e.target.value)} placeholder={s.maintenanceMessage ?? 'Back at 14:00 UTC'} maxLength={500} />
+        <div className="flex gap-2">
+          {s.maintenanceMode
+            ? <Button variant="primary" loading={maintenance.isPending} onClick={() => maintenance.mutate(false)}>Turn off maintenance</Button>
+            : <Button variant="danger" loading={maintenance.isPending} onClick={() => { if (window.confirm('Customers will be blocked until you turn this off. Continue?')) maintenance.mutate(true) }}>Turn on maintenance</Button>}
+        </div>
+      </Card>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- announcements
+
+const SEVERITY_TONE = { Info: 'blue', Warning: 'amber', Critical: 'red' } as const
+
+function AnnouncementsTab() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['admin-announcements'], queryFn: async () => (await api.get<Announcement[]>('/admin/announcements')).data })
+  const [title, setTitle] = useState('')
+  const [body, setBody] = useState('')
+  const [severity, setSeverity] = useState<AnnouncementSeverity>('Info')
+  const [ends, setEnds] = useState('')
+  const create = useMutation({
+    mutationFn: async () => api.post('/admin/announcements', { title: title.trim(), body: body.trim(), severity, endsAt: ends ? new Date(ends).toISOString() : null }),
+    onSuccess: () => { toast.success('Announcement published'); setTitle(''); setBody(''); setEnds(''); void qc.invalidateQueries({ queryKey: ['admin-announcements'] }) },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const archive = useMutation({
+    mutationFn: async (id: string) => api.delete(`/admin/announcements/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-announcements'] }),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <div className="space-y-3">
+      <Card className="space-y-2 p-3">
+        <div className="text-[11px] uppercase tracking-wide text-muted">New announcement (shown as a banner to every signed-in customer)</div>
+        <Field label="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={150} />
+        <label className="block text-[13px]"><span className="mb-1 block text-muted">Message</span>
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={2} maxLength={2000} className="w-full rounded-md border border-line bg-panel p-2 text-[13px]" /></label>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-[13px]"><span className="mb-1 block text-muted">Severity</span>
+            <select value={severity} onChange={(e) => setSeverity(e.target.value as AnnouncementSeverity)} className={selectClass}><option>Info</option><option>Warning</option><option>Critical</option></select></label>
+          <label className="text-[13px]"><span className="mb-1 block text-muted">Hide after (optional)</span>
+            <input type="datetime-local" value={ends} onChange={(e) => setEnds(e.target.value)} className="h-8 rounded-md border border-line bg-panel px-2 text-[13px]" /></label>
+          <Button variant="primary" disabled={!title.trim() || !body.trim()} loading={create.isPending} onClick={() => create.mutate()}>Publish</Button>
+        </div>
+      </Card>
+      {q.isLoading ? <Loading /> : q.error ? <ErrorState message={errorMessage(q.error)} /> : !q.data?.length ? <EmptyState title="No announcements yet" /> : (
+        <Card className="divide-y divide-line p-0">
+          {q.data.map((a) => (
+            <div key={a.id} className="flex items-start justify-between gap-3 p-3 text-[13px]">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2"><Badge tone={SEVERITY_TONE[a.severity]}>{a.severity}</Badge><b>{a.title}</b>{a.archived && <Badge>archived</Badge>}</div>
+                <div className="mt-1 text-muted">{a.body}</div>
+                <div className="mt-1 text-[11px] text-muted">{a.createdBy} · {timeAgo(a.createdAt)}{a.endsAt ? ` · until ${new Date(a.endsAt).toLocaleString()}` : ''}</div>
+              </div>
+              {!a.archived && <Button variant="ghost" onClick={() => archive.mutate(a.id)}>Archive</Button>}
+            </div>
+          ))}
+        </Card>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------- audit
+
+function AuditTab() {
+  const [action, setAction] = useState('')
+  const [pages, setPages] = useState<(number | undefined)[]>([undefined])
+  const before = pages[pages.length - 1]
+  const q = useQuery({
+    queryKey: ['admin-audit', action, before],
+    queryFn: async () => (await api.get<PlatformAuditPage>('/admin/audit', { params: { action: action || undefined, before, limit: 50 } })).data,
+  })
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 text-[13px]">
+        <select value={action} onChange={(e) => { setAction(e.target.value); setPages([undefined]) }} aria-label="Action filter" className={selectClass}>
+          <option value="">All actions</option><option value="org.">Organizations</option><option value="user.">Users</option>
+          <option value="platform.">Platform</option><option value="announcement.">Announcements</option><option value="admin.">Admin accounts</option>
+        </select>
+        <span className="text-muted">Append-only record of everything platform admins do.</span>
+      </div>
+      {q.isLoading ? <Loading /> : q.error ? <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} /> : !q.data?.items.length ? <EmptyState title="No entries" /> : (
+        <Card className="overflow-x-auto p-0">
+          <table className="w-full">
+            <thead><tr><th className={th}>When</th><th className={th}>Admin</th><th className={th}>Action</th><th className={th}>Detail</th><th className={th}>IP</th></tr></thead>
+            <tbody>
+              {q.data.items.map((e) => (
+                <tr key={e.id} className="border-t border-line">
+                  <td className={clsx(td, 'whitespace-nowrap')} title={new Date(e.timestamp).toLocaleString()}>{timeAgo(e.timestamp)}</td>
+                  <td className={td}>{e.actorEmail ?? 'system'}</td>
+                  <td className={td}><code className="text-[12px]">{e.action}</code></td>
+                  <td className={clsx(td, 'max-w-md break-words')}>{e.detail}</td>
+                  <td className={clsx(td, 'text-muted')}>{e.ip}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex justify-between border-t border-line px-3 py-2">
+            <Button variant="ghost" disabled={pages.length <= 1} onClick={() => setPages((p) => p.slice(0, -1))}>Newer</Button>
+            <Button variant="ghost" disabled={q.data.nextBefore == null} onClick={() => setPages((p) => [...p, q.data!.nextBefore!])}>Older</Button>
+          </div>
+        </Card>
+      )}
+    </div>
+  )
+}

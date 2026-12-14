@@ -38,12 +38,14 @@ public sealed class ApiKeyAuthHandler(
             return AuthenticateResult.NoResult();
 
         var hash = TokenService.Sha256Hex(header.ToString().Trim());
-        var key = await db.ApiKeys
-            .Include(k => k.Application)
-            .FirstOrDefaultAsync(k => k.KeyHash == hash, Context.RequestAborted);
+        var row = await db.ApiKeys
+            .Where(k => k.KeyHash == hash)
+            .Select(k => new { Key = k, k.Application, Suspended = db.Organizations.Any(o => o.Id == k.OrganizationId && o.SuspendedAt != null) })
+            .FirstOrDefaultAsync(Context.RequestAborted);
+        var key = row?.Key;
 
-        // One generic failure for unknown / revoked / archived so callers cannot probe which.
-        if (key is null || key.RevokedAt is not null || key.Application is null || key.Application.IsArchived)
+        // One generic failure for unknown / revoked / archived / suspended so callers cannot probe which.
+        if (row is null || key is null || key.RevokedAt is not null || key.Application is null || key.Application.IsArchived || row.Suspended)
             return AuthenticateResult.Fail("Invalid API key.");
 
         var now = DateTime.UtcNow;

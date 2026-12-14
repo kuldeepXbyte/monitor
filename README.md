@@ -72,6 +72,14 @@ In Development with no SMTP the API log prints the verification link so you can 
 - **Organizations:** rename, create more, switch between those you belong to (Settings → Organization). **Sessions:** list and sign out devices. **Audit log:** Settings → Audit log (administrators), append-only.
 - Emails (verification, reset, invitations) all link to `App__PublicUrl`, which is now always required.
 
+## Platform administration (super admin)
+A **super admin** is the operator of the whole NexGuard installation (not a customer). There is exactly one, set in configuration: put `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` in `.env` (Development) or `SuperAdmin__Email` / `SuperAdmin__Password` in the environment. On start the API creates that verified account (and a private "NexGuard Platform" organization it signs in to) if it does not exist; the password is used only for that first creation and never changed afterwards. Changing `SuperAdmin__Email` moves the role to another account and removes it from the old one. Leave it empty to run with no operator.
+- **Portal:** sign in normally; an **Admin** item appears in the sidebar (`/admin`): overview and growth charts, customers (organizations and users: suspend/reactivate, disable/enable, verify email, sign out everywhere, per-organization limits), usage and storage per organization, system health / background jobs / queues, maintenance mode, announcements (a banner for every customer) and the platform audit log.
+- **View as a customer:** "View as this user" opens a **read-only** support session (30 min, `SuperAdmin__ImpersonationMinutes`) after you write a reason. It is recorded in the platform audit log **and** in the customer's own audit log.
+- **MFA:** the admin API requires the super admin to have two-factor authentication enabled (`SuperAdmin__RequireMfa`, default true; false in Development). Turn it on under Settings → Security.
+- Suspending an organization locks its members out and refuses its API keys; disabling a user signs them out at once; maintenance mode returns 503 to every customer API call (including ingestion) until switched off.
+- The seeded password is only a starting point: change it after the first sign-in.
+
 ## Tests
 ```bash
 docker compose up -d postgres
@@ -114,6 +122,8 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `Alerts__IntervalSeconds` | Evaluation interval (clamped to 5â€“3600) | `30` |
 | `Alerts__AllowPrivateWebhookTargets` | Let notification channels reach loopback/private addresses. **Leave `false` in production** (SSRF protection); set `true` only to test against a local receiver | `false` |
 | `Alerts__PublicUrl` | Base URL of the web UI, added as a link in notifications | empty |
+| `SuperAdmin__Email` / `SuperAdmin__Password` | Platform operator account, created on start if missing (dev: `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` in `.env`) | empty |
+| `SuperAdmin__RequireMfa` / `ImpersonationMinutes` | Admin API needs MFA / support-session lifetime | `true` (false in Development) / `30` |
 | `NEXGUARD_TEST_PG` | Admin connection string for tests | dev Postgres |
 
 ## API (Chunk 1)
@@ -136,6 +146,12 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `GET /api/alert-events` | JWT | rule fired/resolved history incl. notification delivery status |
 | `GET/POST /api/notification-channels`, `DELETE â€¦/{id}`, `POST â€¦/{id}/test` | JWT (writes: Developer+) | Webhook / Slack / Teams; the URL is encrypted at rest and never returned |
 | `GET /api/incidents`, `GET /api/incidents/{id}`, `POST â€¦/{id}/acknowledge`, `POST â€¦/{id}/resolve` | JWT (writes: Developer+) | opened when a rule fires, auto-resolved on recovery |
+| `GET /api/announcements` | JWT | announcements currently in effect (banner) |
+| `GET /api/admin/me` | JWT | am I a super admin, and may I use the portal (MFA)? |
+| `GET /api/admin/overview` · `usage` · `system` · `audit` | super admin | platform analytics, per-organization usage + table sizes, health/jobs/queues, platform audit log |
+| `GET /api/admin/organizations` · `…/{id}`, `POST …/{id}/suspend` · `unsuspend`, `PUT …/{id}/limits` | super admin | customer organizations; suspend needs a reason; limits = max members/apps + log-retention ceiling |
+| `GET /api/admin/users` · `…/{id}`, `POST …/{id}/disable` · `enable` · `revoke-sessions` · `impersonate`, `PUT …/{id}/verification` | super admin | customer accounts; disable and impersonate need a reason |
+| `PUT /api/admin/maintenance`, `GET/POST /api/admin/announcements`, `DELETE …/{id}` | super admin | maintenance mode; announcements |
 | `GET /health` | â€“ | |
 
 OpenAPI document: `GET /openapi/v1.json` (Development only).

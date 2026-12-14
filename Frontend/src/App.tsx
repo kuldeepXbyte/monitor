@@ -5,6 +5,7 @@ import Layout from './components/Layout'
 import { Skeleton, Toaster } from './components/ui'
 import { refreshSession } from './lib/api'
 import { AlertsPage, IncidentsPage } from './pages/AlertPages'
+import AdminPages from './pages/AdminPages'
 import ApmPage from './pages/ApmPage'
 import { ApplicationDetailPage, ApplicationsPage } from './pages/ApplicationPages'
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages/AuthPages'
@@ -88,6 +89,7 @@ export default function App() {
               <Route path="alerts" element={<AlertsPage />} />
               <Route path="incidents" element={<IncidentsPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="admin/*" element={<AdminPages />} />
             </Route>
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

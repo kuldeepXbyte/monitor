@@ -1,5 +1,6 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import { useAuth } from '../store/auth'
+import { useGate } from '../store/gate'
 import type { AuthResponse } from './types'
 
 export const api = axios.create({ baseURL: '/api' })
@@ -33,6 +34,12 @@ export function refreshSession(): Promise<AuthResponse | null> {
   return inflight
 }
 
+/** Leaves a support session: the browser still holds the admin's refresh cookie, so a refresh restores the admin. */
+export async function exitImpersonation(): Promise<void> {
+  useGate.getState().clear()
+  await refreshSession()
+}
+
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 
 api.interceptors.response.use(
@@ -40,6 +47,14 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const cfg = error.config as RetriableConfig | undefined
     const isAuthCall = cfg?.url?.startsWith('/auth/')
+    const body = error.response?.data as { code?: string; title?: string } | undefined
+    if (error.response?.status === 403 && body?.code === 'org_suspended') useGate.getState().set('org_suspended', body.title ?? 'This organization has been suspended.')
+    if (error.response?.status === 503 && body?.code === 'maintenance') useGate.getState().set('maintenance', body.title ?? 'NexGuard is undergoing maintenance.')
+    if (error.response?.status === 401 && cfg && useAuth.getState().user?.impersonatedBy) {
+      // A support session has no refresh token. When it ends, go back to the admin's own session (the cookie is still theirs).
+      await exitImpersonation()
+      return Promise.reject(error)
+    }
     if (error.response?.status === 401 && cfg && !cfg._retried && !isAuthCall) {
       cfg._retried = true
       const session = await refreshSession()

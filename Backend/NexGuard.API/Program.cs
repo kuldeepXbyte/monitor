@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using NexGuard.API;
 using NexGuard.API.Accounts;
+using NexGuard.API.Admin;
 using NexGuard.API.Alerting;
 using NexGuard.API.Email;
 using NexGuard.API.Retention;
@@ -53,6 +54,13 @@ builder.Services.AddSingleton<WebhookSender>();
 builder.Services.AddScoped<AlertEvaluator>();
 builder.Services.AddHostedService<AlertWorker>();
 
+// ---------- Platform administration ----------
+builder.Services.Configure<SuperAdminOptions>(builder.Configuration.GetSection(SuperAdminOptions.Section));
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<PlatformSettingsCache>();
+builder.Services.AddSingleton<WorkerStatusRegistry>();
+builder.Services.AddScoped<IPlatformAudit, PlatformAudit>();
+
 // ---------- Retention ----------
 builder.Services.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
 builder.Services.AddScoped<RetentionProcessor>();
@@ -91,20 +99,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         // changing a role takes effect immediately instead of when their 15-minute access token expires.
         o.Events = new JwtBearerEvents
         {
-            OnTokenValidated = async ctx =>
-            {
-                var principal = ctx.Principal!;
-                var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
-                var (userId, orgId) = (principal.UserId(), principal.OrgId());
-                var role = await db.OrganizationMembers.AsNoTracking()
-                    .Where(m => m.UserId == userId && m.OrganizationId == orgId)
-                    .Select(m => (OrgRole?)m.Role).FirstOrDefaultAsync(ctx.HttpContext.RequestAborted);
-                if (role is null) { ctx.Fail("Not a member of this organization any more."); return; }
-
-                var identity = (System.Security.Claims.ClaimsIdentity)principal.Identity!;
-                foreach (var c in identity.FindAll(Claims.Role).ToList()) identity.RemoveClaim(c);
-                identity.AddClaim(new System.Security.Claims.Claim(Claims.Role, role.Value.ToString()));
-            },
+            OnTokenValidated = TokenRevalidation.ValidateAsync,
         };
     })
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthHandler>(ApiKeys.Scheme, null);
@@ -114,7 +109,9 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.CanWrite, p => p.RequireAuthenticatedUser()
         .RequireRole(nameof(OrgRole.Owner), nameof(OrgRole.Administrator), nameof(OrgRole.Developer)))
     .AddPolicy(Policies.CanAdminister, p => p.RequireAuthenticatedUser()
-        .RequireRole(nameof(OrgRole.Owner), nameof(OrgRole.Administrator)));
+        .RequireRole(nameof(OrgRole.Owner), nameof(OrgRole.Administrator)))
+    .AddPolicy(Policies.SuperAdmin, p => p.RequireAuthenticatedUser().AddRequirements(new SuperAdminRequirement()));
+builder.Services.AddSingleton<IAuthorizationHandler, SuperAdminHandler>();
 
 builder.Services.AddRateLimiter(o =>
 {
@@ -156,6 +153,7 @@ if (app.Environment.IsDevelopment()) app.MapOpenApi();
 else if (app.Configuration.GetValue("Https:Redirect", false)) { app.UseHsts(); app.UseHttpsRedirection(); }
 
 app.UseAuthentication();
+app.UseMiddleware<PlatformGateMiddleware>();
 app.UseRateLimiter();
 app.UseAuthorization();
 
@@ -167,6 +165,8 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
 }
+try { await SuperAdminSeeder.SeedAsync(app.Services); }
+catch (Exception ex) { app.Logger.LogError(ex, "Seeding the super admin account failed; the API continues without it."); }
 
 app.Run();
 

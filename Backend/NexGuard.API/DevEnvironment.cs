@@ -25,6 +25,9 @@ public static class DevEnvironment
         ("EMAIL_FROM_ADDRESS", "Email__Smtp__FromAddress"),
         ("EMAIL_FROM_NAME", "Email__Smtp__FromName"),
         ("EMAIL_VERIFICATION_MINUTES", "Email__VerificationMinutes"),
+        ("SUPERADMIN_EMAIL", "SuperAdmin__Email"),
+        ("SUPERADMIN_PASSWORD", "SuperAdmin__Password"),
+        ("SUPERADMIN_REQUIRE_MFA", "SuperAdmin__RequireMfa"),
     ];
 
     public static void Load(string startDirectory)

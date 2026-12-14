@@ -14,6 +14,9 @@ export interface User {
   organizationName: string
   role: OrgRole
   mfaEnabled: boolean
+  isSuperAdmin?: boolean
+  /** Set in a support session: the platform admin who is viewing this account. */
+  impersonatedBy?: string | null
 }
 
 export interface RegisterResponse {

@@ -17,6 +17,10 @@ public sealed class RetentionOptions
 
     public int MaxDays => Math.Max(1, MaxLogDays);
 
-    /// <summary>The retention that applies to an organization: its own choice, else the default, never outside 1..max.</summary>
-    public int EffectiveLogDays(int? organizationChoice) => Math.Clamp(organizationChoice ?? DefaultLogDays, 1, MaxDays);
+    /// <summary>The ceiling for one organization: the server maximum, lowered by a super admin's customer-specific cap.</summary>
+    public int CeilingDays(int? organizationCap) => Math.Clamp(organizationCap ?? MaxDays, 1, MaxDays);
+
+    /// <summary>The retention that applies to an organization: its own choice, else the default, never outside 1..ceiling.</summary>
+    public int EffectiveLogDays(int? organizationChoice, int? organizationCap = null) =>
+        Math.Clamp(organizationChoice ?? DefaultLogDays, 1, CeilingDays(organizationCap));
 }

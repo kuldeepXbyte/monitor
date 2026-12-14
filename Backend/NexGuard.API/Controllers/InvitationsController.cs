@@ -56,6 +56,9 @@ public sealed class InvitationsController(
         if (await db.OrganizationMembers.AnyAsync(m => m.OrganizationId == orgId && m.User!.Email == address, ct))
             return Conflict(new ProblemDetails { Status = 409, Title = "That person is already a member of this organization." });
 
+        if (await Admin.OrgLimits.MemberLimitAsync(db, orgId, includePending: true, ct) is { } limit)
+            return Conflict(new ProblemDetails { Status = 409, Title = limit });
+
         var now = DateTime.UtcNow;
         if (await db.Invitations.CountAsync(i => i.OrganizationId == orgId && i.AcceptedAt == null && i.RevokedAt == null && i.ExpiresAt > now, ct) >= MaxPendingPerOrg)
             return Conflict(new ProblemDetails { Status = 409, Title = $"At most {MaxPendingPerOrg} invitations can be pending. Revoke some first." });
@@ -126,7 +129,10 @@ public sealed class InvitationsController(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await ClaimAsync(invitation, ct)) return BadRequest(new ProblemDetails { Status = 400, Title = InvalidMessage });
-        if (!await db.OrganizationMembers.AnyAsync(m => m.OrganizationId == invitation.OrganizationId && m.UserId == user.Id, ct))
+        var alreadyMember = await db.OrganizationMembers.AnyAsync(m => m.OrganizationId == invitation.OrganizationId && m.UserId == user.Id, ct);
+        if (!alreadyMember && await Admin.OrgLimits.MemberLimitAsync(db, invitation.OrganizationId, includePending: false, ct) is { } limit)
+            return Conflict(new ProblemDetails { Status = 409, Title = limit });
+        if (!alreadyMember)
             db.OrganizationMembers.Add(new OrganizationMember { OrganizationId = invitation.OrganizationId, UserId = user.Id, Role = invitation.Role });
         audit.Record(invitation.OrganizationId, AuditActions.InvitationAccepted, "user", user.Id.ToString(), $"{user.Email} as {invitation.Role}");
         await db.SaveChangesAsync(ct);
@@ -147,6 +153,8 @@ public sealed class InvitationsController(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await ClaimAsync(invitation, ct)) return BadRequest(new ProblemDetails { Status = 400, Title = InvalidMessage });
+        if (await Admin.OrgLimits.MemberLimitAsync(db, invitation.OrganizationId, includePending: false, ct) is { } limit)
+            return Conflict(new ProblemDetails { Status = 409, Title = limit });
         var user = new User
         {
             Email = invitation.Email,

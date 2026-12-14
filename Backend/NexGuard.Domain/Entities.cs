@@ -14,6 +14,18 @@ public class Organization
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     /// <summary>How long logs are kept. Null = the server default (<c>Retention:DefaultLogDays</c>).</summary>
     public int? LogRetentionDays { get; set; }
+
+    /// <summary>The internal organization that holds platform staff accounts. Excluded from customer counts.</summary>
+    public bool IsPlatform { get; set; }
+    /// <summary>Set by a super admin. While set, members cannot use the organization and its API keys are refused.</summary>
+    public DateTime? SuspendedAt { get; set; }
+    public string? SuspendedReason { get; set; }
+
+    // Per-organization limits set by a super admin. Null = no limit beyond the server defaults.
+    public int? MaxMembers { get; set; }
+    public int? MaxApplications { get; set; }
+    /// <summary>Lowers the ceiling the organization may choose for <see cref="LogRetentionDays"/>.</summary>
+    public int? LogRetentionMaxDays { get; set; }
 }
 
 public class User
@@ -36,6 +48,12 @@ public class User
     /// <summary>Consecutive wrong MFA codes; reset on success. Reaching the limit sets <see cref="MfaLockedUntil"/>.</summary>
     public int MfaFailedAttempts { get; set; }
     public DateTime? MfaLockedUntil { get; set; }
+
+    /// <summary>Platform operator. Granted only by server configuration (<c>SuperAdmin:Email</c>), never through the API.</summary>
+    public bool IsSuperAdmin { get; set; }
+    /// <summary>Set by a super admin: the user cannot sign in and every existing token stops working at once.</summary>
+    public DateTime? DisabledAt { get; set; }
+    public string? DisabledReason { get; set; }
 }
 
 public class OrganizationMember

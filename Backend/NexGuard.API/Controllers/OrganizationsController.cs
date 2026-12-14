@@ -49,11 +49,11 @@ public sealed class OrganizationsController(AppDbContext db, SessionService sess
     {
         var orgId = User.OrgId();
         var org = await db.Organizations.AsNoTracking().Where(o => o.Id == orgId)
-            .Select(o => new { o.Id, o.Name, o.CreatedAt, o.LogRetentionDays, Members = db.OrganizationMembers.Count(m => m.OrganizationId == o.Id) })
+            .Select(o => new { o.Id, o.Name, o.CreatedAt, o.LogRetentionDays, o.LogRetentionMaxDays, Members = db.OrganizationMembers.Count(m => m.OrganizationId == o.Id) })
             .FirstOrDefaultAsync(ct);
         if (org is null) return NotFound();
         var r = retention.Value;
-        return new OrganizationDto(org.Id, org.Name, org.CreatedAt, org.Members, r.EffectiveLogDays(org.LogRetentionDays), org.LogRetentionDays is null, r.MaxDays);
+        return new OrganizationDto(org.Id, org.Name, org.CreatedAt, org.Members, r.EffectiveLogDays(org.LogRetentionDays, org.LogRetentionMaxDays), org.LogRetentionDays is null, r.CeilingDays(org.LogRetentionMaxDays));
     }
 
     /// <summary>How many days of logs this organization keeps (1 to the server maximum). Older logs are deleted by the background cleanup.</summary>
@@ -61,18 +61,18 @@ public sealed class OrganizationsController(AppDbContext db, SessionService sess
     [Authorize(Policy = Policies.CanAdminister)]
     public async Task<ActionResult<OrganizationDto>> SetLogRetention(LogRetentionRequest req, CancellationToken ct)
     {
-        var max = retention.Value.MaxDays;
-        if (req.Days is { } d && (d < 1 || d > max))
-            return BadRequest(new ProblemDetails { Status = 400, Title = $"Log retention must be between 1 and {max} days." });
-
         var orgId = User.OrgId();
         var org = await db.Organizations.FirstOrDefaultAsync(o => o.Id == orgId, ct);
         if (org is null) return NotFound();
 
-        var before = retention.Value.EffectiveLogDays(org.LogRetentionDays);
+        var max = retention.Value.CeilingDays(org.LogRetentionMaxDays);
+        if (req.Days is { } d && (d < 1 || d > max))
+            return BadRequest(new ProblemDetails { Status = 400, Title = $"Log retention must be between 1 and {max} days." });
+
+        var before = retention.Value.EffectiveLogDays(org.LogRetentionDays, org.LogRetentionMaxDays);
         org.LogRetentionDays = req.Days;
         audit.Record(orgId, AuditActions.LogRetentionChanged, "organization", orgId.ToString(),
-            $"{before} → {retention.Value.EffectiveLogDays(req.Days)} days{(req.Days is null ? " (default)" : "")}");
+            $"{before} → {retention.Value.EffectiveLogDays(req.Days, org.LogRetentionMaxDays)} days{(req.Days is null ? " (default)" : "")}");
         await db.SaveChangesAsync(ct);
         return await Current(ct);
     }

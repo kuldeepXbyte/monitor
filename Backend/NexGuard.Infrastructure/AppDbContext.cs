@@ -15,6 +15,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<MfaRecoveryCode> MfaRecoveryCodes => Set<MfaRecoveryCode>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
+     public DbSet<PlatformAuditEntry> PlatformAudit => Set<PlatformAuditEntry>();
+    public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
+    public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<EmailMessage> EmailMessages => Set<EmailMessage>();
     public DbSet<Application> Applications => Set<Application>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
@@ -34,6 +37,40 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             e.ToTable("organizations");
             e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.SuspendedReason).HasMaxLength(500);
+        });
+
+        b.Entity<PlatformAuditEntry>(e =>
+        {
+            e.ToTable("platform_audit_log");
+            e.HasIndex(x => x.Id).IsDescending();
+            e.HasIndex(x => new { x.TargetOrganizationId, x.Id }).IsDescending(false, true);
+            e.Property(x => x.ActorEmail).HasMaxLength(254);
+            e.Property(x => x.Action).HasMaxLength(60).IsRequired();
+            e.Property(x => x.TargetType).HasMaxLength(40);
+            e.Property(x => x.TargetId).HasMaxLength(64);
+            e.Property(x => x.Detail).HasMaxLength(500);
+            e.Property(x => x.Ip).HasMaxLength(64);
+        });
+
+        b.Entity<PlatformSettings>(e =>
+        {
+            e.ToTable("platform_settings");
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.MaintenanceMessage).HasMaxLength(500);
+            e.Property(x => x.UpdatedBy).HasMaxLength(254);
+            e.ToTable(t => t.HasCheckConstraint("ck_platform_settings_single_row", "\"Id\" = 1"));
+            e.HasData(new PlatformSettings { Id = 1, UpdatedAt = new DateTime(2026, 12, 14, 0, 0, 0, DateTimeKind.Utc) });
+        });
+
+        b.Entity<Announcement>(e =>
+        {
+            e.ToTable("announcements");
+            e.Property(x => x.Title).HasMaxLength(150).IsRequired();
+            e.Property(x => x.Body).HasMaxLength(2000).IsRequired();
+            e.Property(x => x.Severity).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.CreatedBy).HasMaxLength(254);
+            e.HasIndex(x => new { x.StartsAt, x.EndsAt });
         });
 
         b.Entity<User>(e =>

@@ -49,6 +49,8 @@ public sealed class ApplicationsController(AppDbContext db, IAuditLog audit, ILo
         var name = req.Name.Trim();
         if (await db.Applications.AnyAsync(a => a.OrganizationId == orgId && a.Name == name && a.Environment == req.Environment && !a.IsArchived, ct))
             return Conflict(new ProblemDetails { Status = 409, Title = "An application with this name already exists in that environment." });
+        if (await Admin.OrgLimits.ApplicationLimitAsync(db, orgId, ct) is { } limit)
+            return Conflict(new ProblemDetails { Status = 409, Title = limit });
 
         var app = new Domain.Application
         {

@@ -49,7 +49,7 @@ public sealed class SessionService(AppDbContext db, TokenService tokens, IOption
     }
 
     public static UserDto ToDto(User user, Organization org, OrgRole role) =>
-        new(user.Id, user.Email, user.DisplayName, org.Id, org.Name, role, user.MfaEnabledAt is not null);
+        new(user.Id, user.Email, user.DisplayName, org.Id, org.Name, role, user.MfaEnabledAt is not null, user.IsSuperAdmin);
 
     public void ClearCookie() => Ctx.Response.Cookies.Delete(RefreshCookie, new CookieOptions { Path = CookiePath });
 

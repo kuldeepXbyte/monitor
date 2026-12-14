@@ -20,6 +20,7 @@ public sealed class AuthController(
     IEmailService email, IConfiguration config, ILogger<AuthController> log) : ControllerBase
 {
     private const string EmailNotVerifiedCode = "email_not_verified";
+    private const string AccountDisabledCode = "account_disabled";
     private const string MfaRequiredCode = "mfa_required";
     private const string MfaInvalidCode = "mfa_invalid";
     private const string MfaLockedCode = "mfa_locked";
@@ -119,6 +120,8 @@ public sealed class AuthController(
             return Unauthorized(Fail("Invalid email or password.", StatusCodes.Status401Unauthorized));
 
         // Checked only after the password is right, so this cannot be used to probe which emails are registered.
+        if (user.DisabledAt is not null)
+            return StatusCode(StatusCodes.Status403Forbidden, WithProblemCode(Fail("This account has been disabled. Contact support.", StatusCodes.Status403Forbidden), AccountDisabledCode));
         if (RequireVerification && user.EmailVerifiedAt is null)
         {
             var problem = Fail("Please verify your email address before signing in. Check your inbox for the link.", StatusCodes.Status403Forbidden);
@@ -176,7 +179,7 @@ public sealed class AuthController(
 
         var membership = await db.OrganizationMembers.Include(m => m.Organization).Include(m => m.User)
             .FirstOrDefaultAsync(m => m.UserId == stored.UserId && m.OrganizationId == stored.OrganizationId, ct);
-        if (membership?.User is null || membership.Organization is null)
+        if (membership?.User is null || membership.Organization is null || membership.User.DisabledAt is not null)
         {
             sessions.ClearCookie();
             return Unauthorized(Fail("Invalid session.", StatusCodes.Status401Unauthorized));
@@ -211,7 +214,7 @@ public sealed class AuthController(
             .FirstOrDefaultAsync(x => x.UserId == User.UserId() && x.OrganizationId == User.OrgId(), ct);
         return m?.User is null || m.Organization is null
             ? Unauthorized()
-            : Ok(SessionService.ToDto(m.User, m.Organization, m.Role));
+            : Ok(SessionService.ToDto(m.User, m.Organization, m.Role) with { ImpersonatedBy = User.FindFirst(Claims.ImpersonatorEmail)?.Value });
     }
 
     /// <summary>Adds a fresh token and its email to the context; the caller saves them together with its own change.</summary>
@@ -231,6 +234,12 @@ public sealed class AuthController(
         var problem = Fail(message, StatusCodes.Status401Unauthorized);
         problem.Extensions["code"] = code;
         return result(problem);
+    }
+
+    private static ProblemDetails WithProblemCode(ProblemDetails problem, string code)
+    {
+        problem.Extensions["code"] = code;
+        return problem;
     }
 
     private ProblemDetails Fail(string detail, int status) => new() { Status = status, Title = detail, Detail = detail };

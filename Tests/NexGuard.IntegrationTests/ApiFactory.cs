@@ -41,6 +41,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Key", "integration-tests-only-signing-key-0123456789");
         builder.UseSetting("Auth:SecureCookies", "false");
         builder.UseSetting("Database:MigrateOnStartup", "true");
+        builder.UseSetting("SuperAdmin:Email", AdminEmail);
+        builder.UseSetting("SuperAdmin:Password", Password);
+        builder.UseSetting("SuperAdmin:RequireMfa", "false");
         builder.UseSetting("Retention:Enabled", "false"); // tests call RetentionProcessor themselves
         builder.UseSetting("RateLimit:AuthPerMinute", "100000");
         // Tests drive evaluation cycles themselves; the background worker stays off. Webhooks target a local receiver.
@@ -75,6 +78,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         return new Tenant(client, auth, email);
     }
 
+    public const string AdminEmail = "root@platform.test";
     public const string Password = "Passw0rd!123";
 
     /// <summary>The real path a new user takes: register, follow the emailed link, sign in. Returns the login response.</summary>

@@ -29,7 +29,10 @@ public sealed record VerifyEmailRequest([Required, MaxLength(200)] string Token)
 
 public sealed record ResendVerificationRequest([Required, EmailAddress, MaxLength(254)] string Email);
 
-public sealed record UserDto(Guid Id, string Email, string DisplayName, Guid OrganizationId, string OrganizationName, OrgRole Role, bool MfaEnabled = false);
+/// <param name="ImpersonatedBy">Set only in a support session: the super admin who is viewing this account.</param>
+public sealed record UserDto(
+    Guid Id, string Email, string DisplayName, Guid OrganizationId, string OrganizationName, OrgRole Role, bool MfaEnabled = false,
+    bool IsSuperAdmin = false, string? ImpersonatedBy = null);
 
 public sealed record AuthResponse(string AccessToken, DateTime ExpiresAt, UserDto User);
 
