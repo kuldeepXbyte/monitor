@@ -1,0 +1,31 @@
+using Microsoft.Extensions.Options;
+
+namespace NexGuard.API.Alerting;
+
+/// <summary>Runs <see cref="AlertEvaluator"/> on a fixed interval. A failed cycle is logged and the loop continues.</summary>
+public sealed class AlertWorker(IServiceScopeFactory scopes, IOptions<AlertOptions> options, ILogger<AlertWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!options.Value.Enabled) { log.LogInformation("Alert evaluation is disabled (Alerts:Enabled=false)."); return; }
+        var interval = TimeSpan.FromSeconds(Math.Clamp(options.Value.IntervalSeconds, 5, 3600));
+        using var timer = new PeriodicTimer(interval);
+        do
+        {
+            try
+            {
+                using var scope = scopes.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<AlertEvaluator>().RunCycleAsync(stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                log.LogError(ex, "Alert evaluation cycle failed");
+            }
+        } while (await WaitAsync(timer, stoppingToken));
+    }
+
+    private static async Task<bool> WaitAsync(PeriodicTimer t, CancellationToken ct)
+    {
+        try { return await t.WaitForNextTickAsync(ct); } catch (OperationCanceledException) { return false; }
+    }
+}

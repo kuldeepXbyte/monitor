@@ -1,0 +1,72 @@
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
+import { useAuth } from '../store/auth'
+import type { AuthResponse } from './types'
+
+export const api = axios.create({ baseURL: '/api' })
+
+api.interceptors.request.use((cfg) => {
+  const token = useAuth.getState().accessToken
+  if (token) cfg.headers.Authorization = `Bearer ${token}`
+  return cfg
+})
+
+/**
+ * Exchanges the httpOnly refresh cookie for a new access token.
+ * Refresh tokens rotate and a reused one revokes the whole session, so concurrent callers
+ * (React StrictMode, parallel 401s) must share a single in-flight request.
+ */
+let inflight: Promise<AuthResponse | null> | null = null
+export function refreshSession(): Promise<AuthResponse | null> {
+  inflight ??= axios
+    .post<AuthResponse>('/api/auth/refresh')
+    .then((r) => {
+      useAuth.getState().setSession(r.data)
+      return r.data
+    })
+    .catch(() => {
+      useAuth.getState().clear()
+      return null
+    })
+    .finally(() => {
+      inflight = null
+    })
+  return inflight
+}
+
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
+
+api.interceptors.response.use(
+  (r) => r,
+  async (error: AxiosError) => {
+    const cfg = error.config as RetriableConfig | undefined
+    const isAuthCall = cfg?.url?.startsWith('/auth/')
+    if (error.response?.status === 401 && cfg && !cfg._retried && !isAuthCall) {
+      cfg._retried = true
+      const session = await refreshSession()
+      if (session) {
+        cfg.headers.Authorization = `Bearer ${session.accessToken}`
+        return api(cfg)
+      }
+    }
+    return Promise.reject(error)
+  },
+)
+
+/** Turns an API error (ProblemDetails / validation errors) into a message safe to show the user. */
+/** Machine-readable `code` the API adds to some errors (e.g. `email_not_verified`). */
+export function errorCode(e: unknown): string | undefined {
+  return axios.isAxiosError(e) ? (e.response?.data as { code?: string } | undefined)?.code : undefined
+}
+
+export function errorMessage(e: unknown): string {
+  if (axios.isAxiosError(e)) {
+    if (!e.response) return 'Cannot reach the server. Check your connection.'
+    const data = e.response.data as { title?: string; errors?: Record<string, string[]> } | undefined
+    if (data?.errors) return Object.values(data.errors).flat().join(' ')
+    if (e.response.status === 429) return 'Too many attempts. Please wait a minute and try again.'
+    if (data?.title && e.response.status !== 401 && e.response.status < 500) return data.title
+    if (e.response.status === 401) return data?.title && data.title !== 'Unauthorized' ? data.title : 'Not authorised.'
+    return 'Something went wrong on the server. Please try again.'
+  }
+  return 'Unexpected error.'
+}

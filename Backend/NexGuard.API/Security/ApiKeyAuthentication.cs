@@ -1,0 +1,64 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using NexGuard.Infrastructure;
+
+namespace NexGuard.API.Security;
+
+public static class ApiKeys
+{
+    public const string Scheme = "ApiKey";
+    public const string HeaderName = "X-API-Key";
+    private const string KeyPrefix = "nxm_";
+
+    /// <summary>Generates a new key. 256 bits of randomness, so a plain SHA-256 is a sound storage hash.</summary>
+    public static (string Key, string Prefix, string Hash) Generate()
+    {
+        var key = KeyPrefix + TokenService.Base64Url(RandomNumberGenerator.GetBytes(32));
+        return (key, key[..12], TokenService.Sha256Hex(key));
+    }
+}
+
+/// <summary>Authenticates ingestion calls from monitored applications via the X-API-Key header.</summary>
+public sealed class ApiKeyAuthHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> options,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    AppDbContext db) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    // Avoid a write on every ingest call: only touch LastUsedAt when it is stale.
+    private static readonly TimeSpan TouchInterval = TimeSpan.FromMinutes(1);
+
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        if (!Request.Headers.TryGetValue(ApiKeys.HeaderName, out var header) || string.IsNullOrWhiteSpace(header))
+            return AuthenticateResult.NoResult();
+
+        var hash = TokenService.Sha256Hex(header.ToString().Trim());
+        var key = await db.ApiKeys
+            .Include(k => k.Application)
+            .FirstOrDefaultAsync(k => k.KeyHash == hash, Context.RequestAborted);
+
+        // One generic failure for unknown / revoked / archived so callers cannot probe which.
+        if (key is null || key.RevokedAt is not null || key.Application is null || key.Application.IsArchived)
+            return AuthenticateResult.Fail("Invalid API key.");
+
+        var now = DateTime.UtcNow;
+        if (key.LastUsedAt is null || now - key.LastUsedAt > TouchInterval)
+        {
+            key.LastUsedAt = now;
+            await db.SaveChangesAsync(Context.RequestAborted);
+        }
+
+        var identity = new ClaimsIdentity(
+        [
+            new Claim(Claims.OrgId, key.OrganizationId.ToString()),
+            new Claim(Claims.AppId, key.ApplicationId.ToString()),
+            new Claim(Claims.Env, key.Application.Environment.ToString()),
+        ], Scheme.Name);
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
+    }
+}

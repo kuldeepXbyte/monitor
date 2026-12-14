@@ -1,0 +1,291 @@
+# Agent.md — NexGuard working guide and living registry
+
+This file is the single index of **what exists in NexGuard and where**, plus the rules for changing it.
+It is read at the start of every task and **updated at the end of every task**.
+
+---------------------------------------------------------------------------------------------------
+
+## 1. The documentation rule (mandatory)
+
+> **Any new or changed feature, plan, page, route, controller/endpoint, entity/table, migration, background
+> service, setting, package, script or test MUST be recorded in this file in the same change that makes it.**
+> A task is not finished until Agent.md matches the code.
+
+Where each kind of change is recorded:
+
+| You added / changed… | Update in this file |
+|---|---|
+| API controller, endpoint, auth policy | §5.1 Backend endpoints |
+| Entity, table, index, enum, migration | §5.2 Data model + §5.3 Migrations |
+| Background service / worker | §5.4 Background services |
+| Web page, route, nav item, shared component, store | §5.5 Frontend |
+| Config key / env var / appsettings | §5.6 Configuration |
+| Test class or notable test | §5.7 Tests |
+| New package or tool (and why that version) | §5.8 Packages |
+| Script, sample app, Docker/nginx change | §5.9 Scripts, samples, infrastructure |
+| A plan or proposal (before building) | §6 Plans |
+| A limitation you knowingly left | §7 Known gaps |
+| **Every task, always** | §8 Changelog (one dated line) |
+
+Rules for the entries themselves:
+1. Say what the code does **now**. If behaviour changes, edit the old entry; do not leave stale claims.
+2. Give the real file path (and, for endpoints, the method and route). Don't invent; read the code.
+3. Never put secrets, real API keys, passwords or personal data in this file.
+4. Keep entries to one line where possible. Long explanations belong in `docs/ARCHITECTURE.md`; this file links, it doesn't duplicate.
+5. If a change touches behaviour described in `README.md`, `docs/ARCHITECTURE.md` or `DEVELOPMENT_STATUS.md`, update those too.
+6. Removing something? Delete its entry here and add a changelog line saying it was removed.
+
+Quick self-check before saying "done": *Could a new engineer find everything I just built by reading only Agent.md?*
+
+---------------------------------------------------------------------------------------------------
+
+## 2. What NexGuard is
+
+A Datadog-inspired observability platform: ingest **logs, metrics and traces** from any service (custom API
+key + standard OpenTelemetry/OTLP), explore them in a web UI, and get **alerts, notifications and incidents**.
+
+Chunks delivered: **1** accounts/apps/API keys/logs · **2** OTLP, traces, metrics ·
+**3** alert rules, notification channels, incidents · **Account management** password recovery, MFA, org/team/roles, invitations, sessions, audit log. Next proposed: Chunk 4 (see §6).
+
+## 3. Architecture in brief
+
+Modular monolith, .NET 10 + PostgreSQL, React SPA.
+
+| Project | Role |
+|---|---|
+| `Backend/NexGuard.Domain` | Entities, enums, store abstractions (`ILogStore`, `ITraceStore`, `IMetricStore`). No dependencies. |
+| `Backend/NexGuard.Infrastructure` | EF Core `AppDbContext`, PostgreSQL stores, migrations, Data Protection key ring. |
+| `Backend/NexGuard.API` | Controllers, auth (JWT + API key), OTLP receiver, alerting engine, `Program.cs`. |
+| `Frontend/` | React 19 + TypeScript + Vite + Tailwind v4, TanStack Query, Zustand, axios. |
+| `Tests/NexGuard.IntegrationTests` | xUnit tests against a throwaway real PostgreSQL database. |
+
+User-facing usage: `README.md`.
+
+## 4. Working rules
+
+### 4.1 Commands
+```bash
+# dev DB = remote PostgreSQL `nexmonitor_dev`; host/user/password come from `.env` (DB_*), read by the API in Development. No Docker needed
+dotnet build NexGuard.sln                   # must be 0 errors, 0 warnings
+dotnet test                                   # integration tests (needs a Postgres where the role has CREATEDB: defaults to local `localhost:5432` role `nexguard`; override with `NEXGUARD_TEST_PG`; creates/drops its own DB)
+cd Frontend && npm run build && npm test           # typecheck + bundle, then vitest
+dotnet ef migrations add <Name> -p Backend/NexGuard.Infrastructure -s Backend/NexGuard.API -o Migrations
+docker compose --profile full up --build -d   # optional: postgres + api + web (nginx), all in Docker
+```
+`dotnet ef` at design time needs `ConnectionStrings__Postgres`, `Jwt__Key` and `App__PublicUrl` set in the environment.
+
+### 4.2 Ports and local quirks
+| What | Port |
+|---|---|
+| API (dev) | 5157 |
+| Web (Vite dev) | 3000 (proxies `/api` to the API; override with `API_TARGET`) |
+| Postgres (dev) | remote server from `.env` (`DB_HOST`/`DB_PORT`). Local PG 17 = 5432, PG 16 = 5436 (used by tests); Docker compose postgres maps 5433, unused for dev |
+| Docker web (nginx) | 8088 |
+| Sample service | 6200 |
+
+- Windows reserves TCP ranges (e.g. 5169–5268, 5437–5536). Pick ports outside them.
+- A running API locks `bin/`. Build/test into a separate folder: `export ArtifactsPath="<path>/.artifacts"` (git-ignored). `dotnet run --no-build` must use the same variable.
+- Restoring a file after a temporary edit keeps its old timestamp and MSBuild may skip it: `touch` it before rebuilding.
+- If Vite refuses to start because of a command lock from another instance, start a second one with `--bypass-lock`.
+- Stop only processes you started, by PID or port. Never kill the user's own API/Vite.
+
+### 4.3 Security and design rules (non-negotiable)
+- **Tenant isolation:** the organization comes only from the validated token or API key, never from the client. Every query is scoped by `OrganizationId`; cross-org access returns **404**.
+- **Auth:** fallback policy requires authentication, so anonymous endpoints need explicit `[AllowAnonymous]`. Writes use `[Authorize(Policy = Policies.CanWrite)]` (Owner/Administrator/Developer); Viewers read only. Ingestion uses `X-API-Key`, user endpoints use JWT; the two are not interchangeable.
+- **Secrets:** API keys are stored as SHA-256 and shown once. Notification-channel URLs are encrypted (Data Protection) and never returned. No secrets in code, config files, logs or this file. `.env` is git-ignored.
+- **Enums are persisted as text** (renaming a member breaks stored rows). Identifiers (statuses, policies, header names) are constants/enums, not repeated string literals.
+- **Validate at the boundary** (type, length, range, ownership of referenced ids). Every external call has a timeout. Never swallow errors: record and log them.
+- **Outbound webhooks** go only through `OutboundPolicy.CreateHandler` (SSRF guard). Never send user-supplied URLs with a plain `HttpClient`.
+- **Tests:** write the fewest that pay. One test per *hard behaviour* (access, tenancy, data loss, sends, money). No tests for UI, wording, mapping or plumbing. Prove a hard test by removing its line and seeing it fail.
+- **Git:** do not commit unless asked. Commit messages end with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+- **Before "done":** build has 0 warnings, the relevant tests pass, the behaviour was checked on the real path, **and Agent.md is updated**.
+
+---------------------------------------------------------------------------------------------------
+
+## 5. Registry (keep current)
+
+### 5.1 Backend endpoints  (`Backend/NexGuard.API/Controllers`)
+Auth column: **J** = user JWT, **K** = `X-API-Key`, **J+W** = JWT with `CanWrite` (Developer+), **J+A** = JWT with `CanAdminister` (Administrator/Owner), **–** = anonymous. On every JWT request the role comes from the current `organization_members` row (not the token), so removals and role changes apply immediately; revoked *sessions* stop renewing but their access token lives ≤15 min.
+
+| Controller | Method & route | Auth | Purpose |
+|---|---|---|---|
+| `AuthController` | `POST /api/auth/register` · `verify-email` · `resend-verification` · `login` · `refresh` · `logout`, `GET /api/auth/me` | – / cookie / J | accounts, 15-min JWT + rotating refresh cookie. Register queues a verification email and issues **no session**; login returns 403 `code: email_not_verified` until `verify-email` succeeds (24 h single-use token, hash stored); `resend-verification` always 202 (60 s cooldown, older links invalidated) |
+| `PasswordController` | `POST /api/auth/forgot-password` · `reset-password` (–), `POST /api/auth/change-password` (J) | – / J | emailed single-use reset link (always 202; 60 s cooldown); reset and change both end sessions (reset: all, change: all but current) |
+| `MfaController` | `POST /api/auth/mfa/setup` · `enable` · `disable` | J | TOTP enrolment (secret encrypted at rest), returns 10 one-time recovery codes on enable; disable needs password + code. Login with MFA on needs `mfaCode` (401 `code`: `mfa_required`/`mfa_invalid`/`mfa_locked`) |
+| `SessionsController` | `GET /api/auth/sessions`, `DELETE …/{id}`, `POST …/revoke-others` | J | own sessions only (id = refresh-token family); others' ids give 404 |
+| `OrganizationsController` | `GET/POST /api/organizations`, `GET /api/organization`, `PUT /api/organization`, `POST /api/auth/switch-organization` | J (PUT: J+A) | my orgs, create (≤10 per user, caller = Owner), rename, move the session to another org I belong to |
+| `MembersController` | `GET /api/members`, `PUT …/{userId}/role`, `DELETE …/{userId}` | J (writes J+A) | roles via `RolePolicy`; own role can't be changed; last owner can't be demoted/removed (org row lock); removal ends their sessions in this org |
+| `InvitationsController` | `GET/POST /api/invitations`, `DELETE …/{id}` (J+A); `GET …/preview?token=` · `POST …/accept-new-account` (–); `POST …/accept` (J) | mixed | emailed one-time invitation; existing account must be signed in as the invited address; new account is created verified |
+| `AuditLogController` | `GET /api/audit-logs?action=&before=&limit=` | J+A | org's append-only audit trail (exact action or `prefix.`), cursor paging |
+| `ApplicationsController` | `GET/POST /api/applications`, `GET/PUT/DELETE /api/applications/{id}` | J (writes J+W) | applications ("projects"); PUT edits details and moves between environments; delete = archive + revoke keys |
+| `ApiKeysController` | `GET/POST /api/applications/{id}/api-keys`, `DELETE …/{keyId}` | J (writes J+W) | API keys; secret only in the POST response |
+| `IngestController` | `POST /api/ingest/logs` | K | JSON log batch (≤1000 / 2 MB), 202 after durable write |
+| `OtlpController` | `POST /v1/traces` · `/v1/metrics` · `/v1/logs` | K | OTLP/HTTP **protobuf** only, gzip ok, ≤4 MB |
+| `LogsController` | `GET /api/logs` | J | search/filter logs |
+| `TracesController` | `GET /api/traces`, `GET /api/traces/{traceId}` | J | trace search, span tree |
+| `MetricsController` | `GET /api/metrics/names`, `GET /api/metrics/query` | J | metric names, bucketed series |
+| `AlertRulesController` | `GET/POST /api/alert-rules`, `GET/PUT/DELETE /api/alert-rules/{id}`, `GET /api/alert-events` | J (writes J+W) | alert rules and fired/resolved history |
+| `NotificationChannelsController` | `GET/POST /api/notification-channels`, `DELETE …/{id}`, `POST …/{id}/test` | J (writes J+W) | Webhook/Slack/Teams channels |
+| `IncidentsController` | `GET /api/incidents`, `GET …/{id}`, `POST …/{id}/acknowledge`, `POST …/{id}/resolve` | J (writes J+W) | incidents |
+| (minimal) | `GET /health` | – | health check incl. Postgres |
+
+DTOs/requests live in `Backend/NexGuard.API/Contracts/Contracts.cs` (and small records beside `TracesController`).
+
+### 5.2 Data model  (`Backend/NexGuard.Domain`, mapped in `AppDbContext`)
+| Table | Entity (file) | Notes |
+|---|---|---|
+| `organizations`, `users`, `organization_members`, `refresh_tokens` | `Entities.cs` | roles Viewer<Developer<Administrator<Owner; `users.EmailVerifiedAt` null = cannot sign in |
+| `email_verification_tokens` | `EmailVerificationToken` (`Email.cs`) | token hash, expiry, `UsedAt` (consumed or superseded) |
+| `password_reset_tokens` | `PasswordResetToken` (`Email.cs`) | token hash, expiry, `UsedAt` |
+| `mfa_recovery_codes` | `MfaRecoveryCode` (`Accounts.cs`) | SHA-256 of each code, `UsedAt`; `users` also holds `MfaSecretProtected` (Data Protection), `MfaEnabledAt`, `MfaLastUsedStep` (replay guard), `MfaFailedAttempts`, `MfaLockedUntil` |
+| `invitations` | `Invitation` (`Accounts.cs`) | org, email, role, token hash, expiry, `AcceptedAt`/`RevokedAt` |
+| `audit_log` | `AuditLogEntry` (`Accounts.cs`) | org, actor id+email, `Action` (constants in `AuditActions`), target, detail, IP; written in the same transaction as the change; no edit/delete path |
+| `email_messages` | `EmailMessage` (`Email.cs`) | email outbox: Pending/Sent/Failed, attempts, backoff, `ExpiresAt`; bodies cleared once sent/failed |
+| `applications`, `api_keys` | `Entities.cs` | unique name per org+environment; key hash only |
+| `logs` | `LogEntry` (`Entities.cs`) | level stored as int; indexed by org/time/app/trace |
+| `spans` | `SpanRecord` (`Telemetry.cs`) | OTLP spans; status 2 = error |
+| `metric_points` | `MetricPoint` (`Telemetry.cs`) | Gauge / Counter (cumulative) / Histogram (mean) |
+| `notification_channels` | `NotificationChannel` (`Alerting.cs`) | URL encrypted; `UrlHint` = host only |
+| `alert_rules` | `AlertRule` (`Alerting.cs`) | signal, comparison, threshold, window, state, `ChannelIds` (uuid[]) |
+| `alert_events` | `AlertEvent` (`Alerting.cs`) | Fired/Resolved transition **and** notification outbox |
+| `incidents` | `Incident` (`Alerting.cs`) | Open → Acknowledged → Resolved |
+| `DataProtectionKeys` | EF Data Protection | key ring for encrypting channel URLs |
+
+Stores: `PostgresLogStore`, `PostgresTraceStore`, `PostgresMetricStore` in `Backend/NexGuard.Infrastructure`.
+
+### 5.3 Migrations  (`Backend/NexGuard.Infrastructure/Migrations`)
+| Migration | Adds |
+|---|---|
+| `20261211085940_InitialCreate` | accounts, applications, API keys, logs |
+| `20261211094141_AddTelemetry` | `spans`, `metric_points` |
+| `20261211102158_AddAlerting` | channels, rules, events, incidents, `DataProtectionKeys` |
+| `20261211110507_AddEmailVerification` | `users.EmailVerifiedAt` (existing users backfilled as verified), `email_verification_tokens`, `email_messages` |
+| `20261214043609_AddAccountManagement` | MFA columns on `users`, `password_reset_tokens`, `mfa_recovery_codes`, `invitations`, `audit_log` |
+
+### 5.4 Background services  (`Backend/NexGuard.API/Alerting`)
+| Service | What it does |
+|---|---|
+| `AlertWorker` (hosted) | every `Alerts:IntervalSeconds` runs `AlertEvaluator.RunCycleAsync` |
+| `AlertEvaluator` | one transaction + `pg_try_advisory_xact_lock` per cycle: evaluates enabled rules, records transitions (event + incident), delivers pending events (max 5 attempts, per-channel) |
+| `WebhookSender` | builds Webhook/Slack/Teams payloads, decrypts the channel URL, posts via the SSRF-guarded client |
+| `OutboundPolicy` | address classification + `CreateHandler` (connect-time SSRF guard) |
+| `AlertOptions` | config section `Alerts` |
+
+**Email (reusable, `Backend/NexGuard.API/Email`):**
+| Piece | What it does |
+|---|---|
+| `IEmailService.Enqueue(EmailRequest)` / `EmailService` | the only way features send email; adds an outbox row to the caller's `DbContext` (committed with the caller's `SaveChanges`); in Development with no SMTP it logs a preview of the message |
+| `IEmailTransport` / `SmtpEmailTransport` | MailKit SMTP delivery; `IsConfigured` = `Email:Smtp:Host` + `FromAddress` set; reads options live (`IOptionsMonitor`) |
+| `EmailProcessor` | one cycle under `pg_try_advisory_xact_lock`: drops expired messages, and if SMTP is configured sends due ones (batch 20; failures back off 30 s·2ⁿ up to 1 h, `Failed` after `Email:MaxAttempts`); unconfigured SMTP leaves messages `Pending` without burning attempts |
+| `EmailWorker` (hosted) | runs `EmailProcessor` every `Email:IntervalSeconds` |
+| `EmailTemplates` | HTML + text templates (verification email); `EmailOptions`/`SmtpOptions` = config section `Email`; `AppOptions` (`App:PublicUrl`) |
+
+**Accounts (`Backend/NexGuard.API/Accounts`):** `SessionService` (issue/clear refresh cookie, list/revoke sessions), `MfaService` (TOTP verify with replay guard + atomic lockout, recovery codes), `Totp` (RFC 6238), `RolePolicy` (who may change whom), `IAuditLog`/`AuditLog` + `AuditActions` (adds a row to the caller's `DbContext`), `AccountOptions` (config `Account`). `Program.cs` re-reads the member's role from the DB in `JwtBearerEvents.OnTokenValidated`.
+
+Other API pieces: `DevEnvironment.cs` (Development-only `.env` loader + DB connection string), `Otlp/OtlpMapper.cs` (OTLP → domain), `Security/*` (token service, API-key handler, `CurrentUser`, `Policies`), `Protos/**` (official OTLP protos v1.5.0, messages only).
+
+### 5.5 Frontend  (`Frontend/src`)
+| Route | Page (file) |
+|---|---|
+| `/login`, `/register`, `/verify-email` | `pages/AuthPages.tsx` (register ends on a "check your email" screen, login offers "resend verification" on `email_not_verified` and asks for the MFA code on `mfa_*`, `/verify-email?token=` POSTs the token) |
+| `/forgot-password`, `/reset-password?token=`, `/accept-invite?token=` | `pages/AuthPages.tsx` (invite page handles signed-out new account, signed-out existing account, and signed-in) |
+| `/settings?tab=security\|organization\|team\|audit` | `pages/SettingsPages.tsx` (password, MFA setup with QR + recovery codes, sessions; rename/create/switch org; members, roles, invitations; audit log (admins)) |
+| `/` | `LandingPage.tsx` (public product website with persistent light/dark theme switch) |
+| `/overview` | `OverviewPage.tsx` (authenticated console) |
+| `/applications`, `/applications/:id` | `ApplicationPages.tsx` (also exports `useApplications`; tabs: API keys, Integration = curl / C# / OTEL env-var snippets with a `<YOUR_API_KEY>` placeholder) |
+| `/logs` | `LogsPage.tsx` |
+| `/traces`, `/traces/:traceId` | `TracePages.tsx` (waterfall) |
+| `/metrics` | `MetricsPage.tsx` (Recharts) |
+| `/alerts` | `AlertPages.tsx` → `AlertsPage` (tabs: Rules, History, Notification channels) |
+| `/incidents` | `AlertPages.tsx` → `IncidentsPage` |
+
+Shared: `components/Layout.tsx` (sidebar nav), `components/ui.tsx` (Button, Field, Card, Modal, Badge, …), `lib/api.ts` (axios + single-flight token refresh), `lib/types.ts` (API types), `store/auth.ts`, `store/ui.ts` (theme + toasts).
+Adding a page = route in `App.tsx` + nav item in `Layout.tsx` + a row here.
+
+### 5.6 Configuration
+| Key | Default | Meaning |
+|---|---|---|
+| `ConnectionStrings:Postgres` | dev: built from `.env` `DB_*` | database |
+| `.env` `DB_*`, `JWT_KEY`, `SMTP_*` | see `.env.example` | **Development only**: `DevEnvironment.cs` loads `.env` (searched upward from the working dir; real env vars win), builds `ConnectionStrings__Postgres` from `DB_*` and maps `JWT_KEY`→`Jwt__Key`, `SMTP_*` (and `EMAIL_FROM_ADDRESS`/`EMAIL_FROM_NAME` aliases)→`Email__Smtp__*`, `EMAIL_VERIFICATION_MINUTES`→`Email__VerificationMinutes`. No credentials remain in `appsettings*.json`. Not used in Docker/production |
+| `Jwt:Key` (**required, ≥32 chars; dev: `JWT_KEY` in `.env`**), `Jwt:AccessTokenMinutes`, `Jwt:RefreshTokenDays` | – / 15 / 14 | tokens |
+| `Auth:SecureCookies` | true (false in Dev) | refresh cookie `Secure` |
+| `Account:PasswordResetMinutes` / `InvitationDays` / `MfaIssuer` / `MfaMaxFailedAttempts` / `MfaLockoutMinutes` | 60 / 7 / NexGuard / 5 / 15 | reset-link and invitation lifetime, name shown in authenticator apps, MFA lockout |
+| `Auth:RequireEmailVerification` | true | false = new accounts are verified immediately (local dev only) |
+| `App:PublicUrl` | empty (Dev: `http://localhost:3000`) | **always required** (startup fails otherwise); base of links in verification/reset/invitation emails, never taken from the request |
+| `Email:Enabled` / `IntervalSeconds` / `MaxAttempts` / `VerificationMinutes` | true / 10 / 8 / 1440 | background email sender; lifetime of the emailed verification link |
+| `Email:Smtp:Host` `Port` `Security` `Username` `Password` `FromAddress` `FromName` `TimeoutSeconds` | empty / 587 / Auto / – / – / – / NexGuard / 15 | SMTP; unset Host/FromAddress = emails stay queued. Put the password in env (`Email__Smtp__Password`), user-secrets or `.env` (`SMTP_*`), never in committed files |
+| `Database:MigrateOnStartup` | false (true in Dev/Docker) | apply migrations at boot |
+| `RateLimit:AuthPerMinute` / `IngestPerMinute` | 20 / 600 | per IP / per key |
+| `Proxy:TrustForwardedHeaders`, `Https:Redirect` | false | proxy / HTTPS behaviour |
+| `Alerts:Enabled` / `IntervalSeconds` | true / 30 | background evaluator |
+| `Alerts:AllowPrivateWebhookTargets` | **false** | SSRF guard off switch; only for local testing |
+| `Alerts:PublicUrl` | empty | link in notifications |
+| `.env` (`POSTGRES_PASSWORD`, `JWT_KEY`, `SECURE_COOKIES`, `APP_PUBLIC_URL`, `SMTP_*`) | see `.env.example` | docker-compose |
+
+### 5.7 Tests
+| File | Covers |
+|---|---|
+| `Tests/NexGuard.IntegrationTests/ApiTests.cs` | tenant isolation, ingestion/keys, key hashing, refresh rotation/reuse, logout, registration rules, viewer 403 |
+| `…/OtlpTests.cs` | OTLP traces/metrics/logs (gzip, span tree), tenant isolation, aggregation, rejection of bad input |
+| `…/AlertTests.cs` | notify-once + tenant-scoped evaluation + no re-send, secret not exposed, tenancy + viewer 403, SSRF address classification and connect-time block |
+| `…/EmailTests.cs` | login blocked until the emailed link is used (guessed token rejected, link reusable), expired link rejected, outbox waits while SMTP is unconfigured and is sent (body cleared) once configured |
+| `…/AccountTests.cs` | password reset single use + ends sessions + no account probing; MFA required / replay / recovery-code single use / disable needs password+code; MFA lockout; sessions (own only, revoke others); invitation role + single use + invited address only + cross-org; role hierarchy, last owner, org isolation, removed member cut off at once; audit log scoping + admin-only |
+| `…/ApiFactory.cs` | test host: throwaway DB per class; alert + email workers off, private webhooks allowed; `RegisterTenantAsync` does the real register → verify (token read from the outbox) → login |
+| `Frontend/src/test/app.test.tsx`, `telemetry.test.ts` | landing page entry points, login form, single-flight refresh, waterfall row builder, value formatting |
+
+Counts: backend 40, frontend 9.
+
+### 5.8 Packages worth knowing
+- EF Core / Npgsql pinned to exact 10.0.x versions (floating versions caused skew). `Microsoft.Bcl.Cryptography` 10.0.16 fixes NU1903.
+- `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` (Infrastructure): channel-URL encryption.
+- `MailKit` 5.1.0 (API): SMTP client (instead of the discouraged `System.Net.Mail.SmtpClient`; v5 sends via `SendRequest`).
+- `Google.Protobuf` + `Grpc.Tools` (messages only): OTLP decoding from the official `.proto` files.
+- `qrcode.react` (Web): renders the MFA enrolment QR code client-side (the secret never goes to a third party). TOTP itself is hand-written (`Totp.cs`, ~60 lines, RFC 6238) so no auth package is needed.
+- Web: `recharts`, `react-hook-form` + `zod`, `lucide-react`, `@tanstack/react-query`, `zustand`, `vitest`.
+
+### 5.9 Infrastructure
+- `docker-compose.yml`: `postgres` (default) and `--profile full` (`api` + `web`/nginx on 8088). API image: `Backend/NexGuard.API/Dockerfile` (non-root).
+- `Frontend/nginx.conf`: serves the SPA, proxies `/api/` and `/v1/` to the API, 4 MB body limit, shared `security-headers.conf` (CSP).
+- **External app wired to NexGuard:** `E:\sunshine\StationsPortal2\ServiceStationPortal.Web` (Serilog sink `NexGuardSink` + OpenTelemetry, key set in `Infrastructure/NexGuardSettings.cs`). Its API key is **not** recorded here and must not be committed.
+
+---------------------------------------------------------------------------------------------------
+
+## 6. Plans
+
+| Plan | Status | Detail |
+|---|---|---|
+| Chunk 1 — accounts, apps, API keys, logs | done | – |
+| Chunk 2 — OTLP, traces, metrics | done | – |
+| Chunk 3 — alerts, channels, incidents | done | – |
+| **Chunk 4 (proposed)** — `AddNexGuard()` .NET SDK, saved dashboards, partitioning + retention for `logs`/`spans`/`metric_points`, email channel | not started | – |
+| Host agent, service map, ClickHouse stores | later | – |
+
+`plan.md` (repo root) is reserved for detailed plans and is currently empty. When a plan is written there, add a one-line row here with its status.
+
+## 7. Known gaps
+- OTLP JSON and gRPC are not supported (http/protobuf only). Histograms are stored as the interval mean (no buckets/percentiles); counters are cumulative (no rate).
+- No retention or partitioning on `logs`/`spans`/`metric_points`; no ClickHouse implementations.
+- No service map, metric tag filters/group-by, dashboards, email channel, "for N minutes"/flapping suppression, no-data alerts, escalation, incident notes.
+- Data Protection key ring is stored in the same database as the encrypted URLs (not vault-protected).
+- Email is used for verification, password reset and invitations only: no email alert channel, "send test email" endpoint or admin view of the outbox. No CI pipeline.
+- Account gaps: no organization/account deletion or data export, no per-organization "require MFA" policy, no ownership-transfer shortcut (promote another owner, then they demote you), MFA recovery codes can only be regenerated by turning MFA off and on, failed sign-ins are not audited, the audit log has no retention/export, session/IP list shows the last-seen IP only, MFA setup has no SMS/WebAuthn.
+- A revoked session's already-issued access token still works for up to `Jwt:AccessTokenMinutes` (15); membership/role changes are immediate.
+- Unverified accounts are never cleaned up, and a mistyped address cannot be corrected (registering it again gives 409).
+- `docs/ARCHITECTURE.md` and `DEVELOPMENT_STATUS.md` are currently absent from the workspace.
+
+## 8. Changelog (newest first, one line per task)
+- 2026-12-14 — Account management: password recovery (reset link + change), TOTP MFA with recovery codes and lockout, sessions list/revoke, organization rename/create/switch, members + role hierarchy (last-owner guard), email invitations (existing and new accounts), append-only audit log (auth, org, members, apps, keys, channels, rules), application edit/move-environment (`PUT`), Settings page + auth pages; JWT role now re-read from membership per request; `App:PublicUrl` always required; migration `AddAccountManagement`; 7 new tests (bite-checked); `qrcode.react` added. UI not checked in a real browser (no browser tool in this session).
+- 2026-12-14 — Real SMTP credentials set in git-ignored `.env`; `DevEnvironment.cs` also maps `EMAIL_FROM_*` aliases and `EMAIL_VERIFICATION_MINUTES`; verification-link lifetime is now configurable (`Email:VerificationMinutes`, default 1440, was a 24 h constant) and the email text shows it. `DEV_EMAIL_PROVIDER` is unused (SMTP is picked automatically once host + from address are set).
+- 2026-12-14 — Moved the last committed credential (dev `Jwt:Key`) out of `appsettings.Development.json` into `.env` (`JWT_KEY`); `DevEnvironment.cs` now also maps `SMTP_*` → `Email__Smtp__*`; README/Agent.md updated.
+- 2026-12-14 — Diagnosed "address already in use" on :5157 at API start: an earlier `NexGuard.API.exe` (healthy) was still running; no code change. Stop the old instance (Ctrl+C in its terminal) before starting another, or run on a different port.
+- 2026-12-14 — Dev database is now the remote `nexmonitor_dev` server; credentials live only in the git-ignored `.env` (`DB_*`), loaded in Development by new `DevEnvironment.cs`; removed the connection string/password from `appsettings.Development.json`; `.env.example`, README updated; migrations applied there, API on :5157 healthy. (Earlier the same day: tried the local PG 17 on 5432, role/db `nexguard` still exist there and remain the default for integration tests.)
+- 2026-12-11 — Reusable SMTP email service (outbox + MailKit worker; emails wait until credentials are added) and mandatory email verification: register → emailed link → `verify-email` → login; migration `AddEmailVerification`; verify/resend endpoints, `/verify-email` page, `EmailTests`; compose/.env/README updated.
+- 2026-12-11 — Added a professional public NexGuard landing page at `/` with product positioning, platform capabilities, proof points, responsive navigation, and `/overview` now hosting the authenticated console.
+- 2026-12-11 — Added light/dark landing-page styling and a theme toggle that follows the shared persisted theme setting, including system theme resolution.
+- 2026-12-11 — Fixed the build after the folder rename (`src`→`Backend`, `web`→`Frontend`, `tests`→`Tests`): solution, test project references, API Dockerfile, compose and `.dockerignore` now use the new paths; docs updated. Dev Postgres volume predated the NexGuard rename (role/db `nexmonitor`), so a `nexguard` role and database were added to it.
+- 2026-12-11 — Renamed the application and .NET projects to NexGuard; removed the optional sample service and smoke-test script and updated the docs that remain.
+- 2026-12-11 — Added `Agent.md` (this file) and `CLAUDE.md` pointer; documentation rule adopted for all future changes.
+- 2026-12-11 — Chunk 3: alert rules, evaluator worker, notification channels (Webhook/Slack/Teams, SSRF guard, encrypted URLs), incidents; Alerts + Incidents pages; migration `AddAlerting`; 18 new tests; smoke test 30 steps.
+- 2026-12-11 — Wired `ServiceStationPortal.Web` (external app) to NexGuard: Serilog sink + OpenTelemetry (OTLP) with a key-gated, no-op-by-default setup.
+- 2026-12-11 — Chunk 2: OTLP/HTTP protobuf receiver, trace explorer with waterfall, metrics explorer; migration `AddTelemetry`; nginx `/v1/` proxy.
+- 2026-12-11 — Chunk 1: accounts, organizations, applications, API keys, log ingestion + explorer, Docker stack, smoke test.

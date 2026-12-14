@@ -1,0 +1,140 @@
+# NexGuard
+
+Observability platform. Implemented so far: **Chunk 1** (accounts, organizations, applications, API keys, log ingestion + explorer)
+**Chunk 2** (OpenTelemetry/OTLP ingestion of logs, metrics and traces; trace explorer with waterfall; metrics explorer)
+and **Chunk 3** (alert rules, notification channels, incidents).
+
+| Part | Tech |
+|---|---|
+| `Backend/NexGuard.API` | ASP.NET Core (.NET 10), EF Core, JWT + refresh-token rotation, API-key auth |
+| `Backend/NexGuard.Domain` / `Infrastructure` | Entities, `ILogStore` abstraction, PostgreSQL implementation, migrations |
+| `Frontend/` | React + TypeScript + Vite + Tailwind, TanStack Query, Zustand, React Hook Form + Zod |
+| `Tests/NexGuard.IntegrationTests` | API tests against a real PostgreSQL |
+
+## Prerequisites
+.NET 10 SDK, Node 20+, a local PostgreSQL 16+ (Docker Desktop only for the optional full stack).
+
+## Run locally (development)
+
+```bash
+# 1. PostgreSQL: copy .env.example to .env and fill DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASSWORD
+#    (the API reads .env in Development; .env is git-ignored). Any reachable PostgreSQL 16+ works.
+
+# 2. API  -> http://localhost:5157   (applies migrations on start in Development)
+dotnet run --project Backend/NexGuard.API --launch-profile http
+
+# 3. Web  -> http://localhost:3000   (proxies /api to the API)
+cd Frontend && npm install && npm run dev
+```
+
+Open http://localhost:3000 â†’ **Create an account** â†’ **Register application** â†’ **Generate key** (copy it; it is shown once).
+
+### Send logs with an API key
+Open **Logs** in the UI (try **Live tail**), or send logs with curl:
+
+```bash
+curl -X POST http://localhost:5157/api/ingest/logs \
+  -H "Content-Type: application/json" -H "X-API-Key: nxm_xxxxxxxx" \
+  -d '{"logs":[{"level":"error","message":"Payment failed","service":"orders","host":"web-1"}]}'
+```
+
+## Run everything in Docker
+```bash
+cp .env.example .env        # set JWT_KEY (>= 32 random chars); never commit .env
+docker compose --profile full up --build
+# UI + API behind nginx: http://localhost:8088
+```
+When serving over HTTPS set `SECURE_COOKIES=true`.
+
+## Email (SMTP) and account verification
+New accounts must verify their email before they can sign in: registering sends a link (single use; valid 24 h by default, `Email__VerificationMinutes`) to
+`<App:PublicUrl>/verify-email?token=â€¦`. All email goes through one reusable service (`IEmailService.Enqueue`) into an
+outbox table and is sent by a background worker, so **you can run without SMTP now and add it later**: emails wait as
+`Pending` and are delivered automatically once SMTP is configured (restart the API after changing environment variables).
+
+| Setting (env var) | Meaning |
+|---|---|
+| `Email__Smtp__Host`, `Email__Smtp__Port` (587) | your SMTP server |
+| `Email__Smtp__Security` | `Auto` (default), `StartTls`, `SslOnConnect`, `None` |
+| `Email__Smtp__Username` / `Email__Smtp__Password` | login; leave empty if the server needs none |
+| `Email__Smtp__FromAddress` / `Email__Smtp__FromName` | sender (required together with Host) |
+| `App__PublicUrl` | public address of the web UI, used in links in verification, password-reset and invitation emails (always required; Development default `http://localhost:3000`) |
+| `Auth__RequireEmailVerification` | `true` by default; `false` = accounts are active immediately (local dev only) |
+
+In Docker set the `SMTP_*` and `APP_PUBLIC_URL` values in `.env`. For `dotnet run`, put the `SMTP_*` values in the git-ignored `.env` (loaded in Development), or use environment variables or
+`dotnet user-secrets set "Email:Smtp:Password" "â€¦" --project Backend/NexGuard.API`; never commit credentials.
+In Development with no SMTP the API log prints the verification link so you can finish sign-up by hand.
+
+## Accounts, teams and security
+- **Password recovery:** "Forgot password?" emails a single-use link (`Account__PasswordResetMinutes`, default 60); using it ends all sessions. Signed-in users can change their password under Settings → Security.
+- **Two-factor authentication:** Settings → Security → Set up (authenticator app + 10 one-time recovery codes). After 5 wrong codes MFA is locked for 15 minutes (`Account__MfaMaxFailedAttempts`, `Account__MfaLockoutMinutes`).
+- **Team:** Settings → Team. Owners/administrators invite people by email (link valid `Account__InvitationDays`, default 7) and change roles (Viewer < Developer < Administrator < Owner; only an owner can create or change owners; an organization always keeps one owner). Removing a member or changing a role takes effect on their next request.
+- **Organizations:** rename, create more, switch between those you belong to (Settings → Organization). **Sessions:** list and sign out devices. **Audit log:** Settings → Audit log (administrators), append-only.
+- Emails (verification, reset, invitations) all link to `App__PublicUrl`, which is now always required.
+
+## Tests
+```bash
+docker compose up -d postgres
+dotnet test                       # 33 integration tests; creates/drops a throwaway database per run
+cd Frontend && npm test                # 9 component/unit tests
+```
+
+## Send traces / metrics / logs with OpenTelemetry (no NexGuard SDK needed)
+Any OpenTelemetry SDK or Collector works with standard settings:
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:5157      # or http://localhost:8088 (Docker/nginx)
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf               # required: gRPC and JSON are not supported
+OTEL_EXPORTER_OTLP_HEADERS=X-API-Key=nxm_xxxxxxxx
+OTEL_SERVICE_NAME=my-service
+```
+Then open **Traces** and **Metrics** in the UI.
+Note: counters arrive as cumulative totals, so the Metrics page defaults them to *Max* per bucket; rate/delta calculation is not implemented yet.
+
+## Alerts and incidents
+In the UI: **Alerts â†’ Notification channels** (add a Slack/Teams/webhook URL, use *Send test*), then **Alerts â†’ Rules â†’ New rule**,
+e.g. "Log count (Error+) is at least 5 in 5 min", choose the channels, and watch **Incidents**.
+A rule fires once when its condition becomes true and resolves once when it becomes false; each transition sends one notification per channel
+(retried up to 5 times, then marked *Failed* in History). If a window has no data, the rule keeps its current state.
+Generic webhooks receive JSON `{event: "alert.fired"|"alert.resolved", ruleName, severity, value, threshold, message, incidentId, timestamp}`.
+To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhookTargets=true`.
+
+## Configuration (environment variables)
+| Variable | Purpose | Default |
+|---|---|---|
+| `ConnectionStrings__Postgres` | PostgreSQL connection string | dev: built from `.env` `DB_*` |
+| `Jwt__Key` | HMAC signing key, **â‰¥ 32 chars, required** (app refuses to start otherwise) | dev: `JWT_KEY` from `.env` (no key is committed) |
+| `Jwt__AccessTokenMinutes` / `Jwt__RefreshTokenDays` | Token lifetimes | 15 / 14 |
+| `Auth__SecureCookies` | `Secure` flag on the refresh cookie | `true` (false in Development) |
+| `Database__MigrateOnStartup` | Apply EF migrations at boot | `false` (true in Development / Docker) |
+| `RateLimit__AuthPerMinute` / `RateLimit__IngestPerMinute` | Per-IP (auth) and per-key (ingest) limits | 20 / 600 |
+| `Proxy__TrustForwardedHeaders` | Trust `X-Forwarded-*` (set when behind nginx) | `false` |
+| `Https__Redirect` | HSTS + HTTPS redirect outside Development | `false` |
+| `POSTGRES_PASSWORD`, `JWT_KEY`, `SECURE_COOKIES` | `.env` values used by docker-compose | see `.env.example` |
+| `Alerts__Enabled` | Run the background rule evaluator | `true` |
+| `Alerts__IntervalSeconds` | Evaluation interval (clamped to 5â€“3600) | `30` |
+| `Alerts__AllowPrivateWebhookTargets` | Let notification channels reach loopback/private addresses. **Leave `false` in production** (SSRF protection); set `true` only to test against a local receiver | `false` |
+| `Alerts__PublicUrl` | Base URL of the web UI, added as a link in notifications | empty |
+| `NEXGUARD_TEST_PG` | Admin connection string for tests | dev Postgres |
+
+## API (Chunk 1)
+| Method & path | Auth | Notes |
+|---|---|---|
+| `POST /api/auth/register` | â€“ | creates user + organization (caller becomes Owner) |
+| `POST /api/auth/login` Â· `refresh` Â· `logout` | â€“ / cookie | refresh token is an httpOnly cookie, rotated on every use |
+| `GET /api/auth/me` | JWT | |
+| `GET/POST /api/applications`, `GET/DELETE /api/applications/{id}` | JWT (writes: Developer+) | delete = archive + revoke keys |
+| `GET/POST /api/applications/{id}/api-keys`, `DELETE â€¦/{keyId}` | JWT (writes: Developer+) | secret returned only by POST |
+| `POST /api/ingest/logs` | `X-API-Key` | â‰¤ 1000 logs / 2 MB per call; `202` after durable write |
+| `POST /v1/traces` Â· `/v1/metrics` Â· `/v1/logs` | `X-API-Key` | **OTLP/HTTP protobuf** (gzip ok, â‰¤ 4 MB); `200` after durable write. JSON and gRPC are not supported |
+| `GET /api/traces`, `GET /api/traces/{traceId}` | JWT | search (`service, traceId, errorsOnly, minDurationMs, from, to, applicationId`) and span tree |
+| `GET /api/metrics/names`, `GET /api/metrics/query` | JWT | `name, agg=Avg|Sum|Min|Max|Count, from, to, bucketSeconds, applicationId` |
+| `GET /api/logs` | JWT | `applicationId, levels, search, host, from, to, page, pageSize` |
+| `GET/POST /api/alert-rules`, `GET/PUT/DELETE /api/alert-rules/{id}` | JWT (writes: Developer+) | signals `LogCount`, `Metric`, `TraceErrors`, `TraceLatency`; deleting a rule resolves its open incidents |
+| `GET /api/alert-events` | JWT | rule fired/resolved history incl. notification delivery status |
+| `GET/POST /api/notification-channels`, `DELETE â€¦/{id}`, `POST â€¦/{id}/test` | JWT (writes: Developer+) | Webhook / Slack / Teams; the URL is encrypted at rest and never returned |
+| `GET /api/incidents`, `GET /api/incidents/{id}`, `POST â€¦/{id}/acknowledge`, `POST â€¦/{id}/resolve` | JWT (writes: Developer+) | opened when a rule fires, auto-resolved on recovery |
+| `GET /health` | â€“ | |
+
+OpenAPI document: `GET /openapi/v1.json` (Development only).
+
+See [Agent.md](Agent.md) for the current project registry.
