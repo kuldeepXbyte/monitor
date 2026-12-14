@@ -39,6 +39,16 @@ public sealed class RetentionProcessor(AppDbContext db, IOptionsMonitor<Retentio
             }
         }
 
+        // Host readings are pruned for everyone by one rule (they are small and numeric; there is no per-organization choice yet).
+        var infraCutoff = nowUtc.AddDays(-Math.Clamp(o.InfraSampleDays, 1, 3650));
+        for (var i = 0; i < Math.Max(maxBatches, 1); i++)
+        {
+            var deleted = await db.Database.ExecuteSqlRawAsync(
+                "DELETE FROM infra_samples WHERE ctid IN (SELECT ctid FROM infra_samples WHERE \"Timestamp\" < {0} LIMIT {1})", [infraCutoff, batch], ct);
+            total += deleted;
+            if (deleted < batch) break;
+        }
+
         await tx.CommitAsync(ct);
         if (total > 0) log.LogInformation("Log retention removed {Count} rows", total);
         return total;

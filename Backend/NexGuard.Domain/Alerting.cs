@@ -12,6 +12,10 @@ public enum AlertSignal
     TraceErrors,
     /// <summary>Average or maximum duration (ms) of root spans in the window.</summary>
     TraceLatency,
+    /// <summary>Aggregate of one host reading (<c>MetricName</c>: cpu, memory, swap, disk, load) over every reporting host in the window.</summary>
+    HostMetric,
+    /// <summary>Number of hosts that have stopped reporting for longer than the window.</summary>
+    HostsDown,
 }
 
 public enum AlertComparison { GreaterThan, GreaterOrEqual, LessThan }

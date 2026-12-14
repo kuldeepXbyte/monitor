@@ -7,6 +7,7 @@ import { api, errorMessage } from '../lib/api'
 import {
   AGGREGATIONS,
   ALERT_SEVERITIES,
+  HOST_METRICS,
   ALERT_SIGNALS,
   COMPARISONS,
   LOG_LEVELS,
@@ -38,7 +39,11 @@ export function describeRule(r: AlertRuleInput): string {
         ? `${r.aggregation} of ${r.metricName}`
         : r.signal === 'TraceErrors'
           ? 'Traces with errors'
-          : `${r.aggregation} request latency (ms)`
+          : r.signal === 'HostMetric'
+            ? `${r.aggregation} host ${r.metricName}`
+            : r.signal === 'HostsDown'
+              ? 'Hosts not reporting'
+              : `${r.aggregation} request latency (ms)`
   const cmp = COMPARISONS.find((c) => c.value === r.comparison)?.label ?? r.comparison
   return `${what} ${cmp} ${num(r.threshold)} in ${r.windowMinutes} min`
 }
@@ -188,9 +193,22 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
     if (!f.name.trim()) return setError('Give the rule a name.')
     if (threshold.trim() === '' || !Number.isFinite(t)) return setError('Threshold must be a number.')
     if (f.signal === 'Metric' && !f.metricName?.trim()) return setError('Choose a metric.')
+    if (f.signal === 'HostMetric' && !f.metricName) return setError('Choose a host metric.')
     if (!Number.isInteger(f.windowMinutes) || f.windowMinutes < 1 || f.windowMinutes > 1440) return setError('The time window must be 1–1440 minutes.')
     setError(null)
     submit.mutate({ ...f, threshold: t })
+  }
+
+  /** Switching to a host signal picks sensible defaults so the form is valid without extra clicks. */
+  const changeSignal = (signal: AlertRuleInput['signal']) => {
+    setF((p) => ({
+      ...p, signal,
+      metricName: signal === 'HostMetric' ? (HOST_METRICS.some((m) => m.value === p.metricName) ? p.metricName : 'cpu') : signal === 'Metric' ? p.metricName : null,
+      aggregation: signal === 'HostMetric' && !['Avg', 'Max'].includes(p.aggregation) ? 'Avg' : p.aggregation,
+      comparison: signal === 'HostsDown' ? 'GreaterThan' : p.comparison,
+    }))
+    if (signal === 'HostsDown') setThreshold('0')
+    if (signal === 'HostMetric' && !rule) setThreshold('90')
   }
 
   const toggleChannel = (id: string) => set('channelIds', f.channelIds.includes(id) ? f.channelIds.filter((x) => x !== id) : [...f.channelIds, id])
@@ -202,7 +220,7 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="r-signal" className="mb-1 block text-xs font-medium text-muted">Alert on</label>
-            <select id="r-signal" className={clsx(selectClass, 'w-full')} value={f.signal} onChange={(e) => set('signal', e.target.value as AlertRuleInput['signal'])}>
+            <select id="r-signal" className={clsx(selectClass, 'w-full')} value={f.signal} onChange={(e) => changeSignal(e.target.value as AlertRuleInput['signal'])}>
               {ALERT_SIGNALS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
           </div>
@@ -236,6 +254,20 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
             <AggSelect value={f.aggregation} onChange={(v) => set('aggregation', v)} options={AGGREGATIONS} />
           </div>
         )}
+        {f.signal === 'HostMetric' && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="r-hostmetric" className="mb-1 block text-xs font-medium text-muted">Host metric</label>
+              <select id="r-hostmetric" className={clsx(selectClass, 'w-full')} value={f.metricName ?? 'cpu'} onChange={(e) => set('metricName', e.target.value)}>
+                {HOST_METRICS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </select>
+            </div>
+            <AggSelect value={f.aggregation} onChange={(v) => set('aggregation', v)} options={['Avg', 'Max']} />
+          </div>
+        )}
+        {f.signal === 'HostsDown' && (
+          <p className="text-xs text-muted">Fires when more than the threshold number of hosts have sent nothing for the time window below (use 0 to alert on any silent host).</p>
+        )}
         {f.signal === 'TraceLatency' && <AggSelect value={f.aggregation} onChange={(v) => set('aggregation', v)} options={['Avg', 'Max']} />}
 
         <div className="grid grid-cols-3 gap-3">
@@ -245,8 +277,8 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
               {COMPARISONS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
           </div>
-          <Field label="Threshold" inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
-          <Field label="Over last (minutes)" type="number" min={1} max={1440} value={f.windowMinutes} onChange={(e) => set('windowMinutes', Number(e.target.value))} />
+          <Field label={f.signal === 'HostsDown' ? 'Hosts' : f.signal === 'HostMetric' && f.metricName !== 'load' ? 'Threshold (%)' : 'Threshold'} inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} />
+          <Field label={f.signal === 'HostsDown' ? 'Silent for (minutes)' : 'Over last (minutes)'} type="number" min={1} max={1440} value={f.windowMinutes} onChange={(e) => set('windowMinutes', Number(e.target.value))} />
         </div>
 
         <div>

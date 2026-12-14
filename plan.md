@@ -62,7 +62,7 @@ Centralized logging for all customer applications and infrastructure.
 | Log Alerts         | Notify users about specific log patterns.                      |
 | Log Export         | Export selected logs for investigation.                        |
 
-# **4. Infrastructure Monitoring**
+# **4. Infrastructure Monitoring** ✅
 
 Monitor the health and performance of servers and infrastructure.
 

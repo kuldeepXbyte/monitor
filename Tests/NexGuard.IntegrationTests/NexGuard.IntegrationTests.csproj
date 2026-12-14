@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Backend\NexGuard.API\NexGuard.API.csproj" />
+    <ProjectReference Include="..\..\Agent\NexGuard.Agent\NexGuard.Agent.csproj" />
     <ProjectReference Include="..\..\Backend\NexGuard.Infrastructure\NexGuard.Infrastructure.csproj" />
   </ItemGroup>
 

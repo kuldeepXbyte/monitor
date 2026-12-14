@@ -14,6 +14,8 @@ public sealed class RetentionOptions
     /// <summary>Rows deleted per statement, and statements per organization per cycle (bounds the work of one cycle).</summary>
     public int BatchSize { get; set; } = 5000;
     public int MaxBatchesPerOrganization { get; set; } = 100;
+    /// <summary>Days of host readings (CPU/memory/disk/network history and uptime) kept for every organization.</summary>
+    public int InfraSampleDays { get; set; } = 30;
 
     public int MaxDays => Math.Max(1, MaxLogDays);
 

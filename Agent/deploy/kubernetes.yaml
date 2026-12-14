@@ -1,0 +1,83 @@
+# NexGuard cluster collector: one pod that reads nodes, pods and workloads through the Kubernetes API (read-only) and reports them.
+#   1. Build and push the image (see Agent/NexGuard.Agent/Dockerfile) and set `image:` below.
+#   2. Replace the ServerUrl and put an application API key into the Secret (never commit a real key).
+#   3. kubectl apply -f Agent/deploy/kubernetes.yaml
+# Usage numbers (CPU / memory of nodes and pods) need metrics-server; without it they are left out.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nexguard
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nexguard-agent
+  namespace: nexguard
+type: Opaque
+stringData:
+  api-key: "<YOUR_API_KEY>"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nexguard-agent
+  namespace: nexguard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nexguard-agent
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes", "pods"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: nexguard-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nexguard-agent
+subjects:
+  - kind: ServiceAccount
+    name: nexguard-agent
+    namespace: nexguard
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nexguard-agent
+  namespace: nexguard
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: nexguard-agent }
+  template:
+    metadata:
+      labels: { app: nexguard-agent }
+    spec:
+      serviceAccountName: nexguard-agent
+      securityContext: { runAsNonRoot: true, runAsUser: 1654 }
+      containers:
+        - name: agent
+          image: your-registry/nexguard-agent:1.0.0
+          env:
+            - { name: Agent__ServerUrl, value: "https://nexguard.example.com" }
+            - name: Agent__ApiKey
+              valueFrom: { secretKeyRef: { name: nexguard-agent, key: api-key } }
+            - { name: Agent__Kubernetes__Enabled, value: "true" }
+            - { name: Agent__Kubernetes__ClusterName, value: "production" }
+            - { name: Agent__HostMetrics__Enabled, value: "false" }   # this pod collects the cluster, not a server
+            - { name: Agent__Docker__Enabled, value: "false" }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }

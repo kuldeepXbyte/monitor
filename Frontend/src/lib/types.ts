@@ -132,7 +132,7 @@ export interface MetricSeries {
 }
 
 // ---------- Alerting ----------
-export type AlertSignal = 'LogCount' | 'Metric' | 'TraceErrors' | 'TraceLatency'
+export type AlertSignal = 'LogCount' | 'Metric' | 'TraceErrors' | 'TraceLatency' | 'HostMetric' | 'HostsDown'
 export type AlertComparison = 'GreaterThan' | 'GreaterOrEqual' | 'LessThan'
 export type AlertSeverity = 'Info' | 'Warning' | 'Critical'
 export type Aggregation = 'Avg' | 'Sum' | 'Min' | 'Max' | 'Count'
@@ -144,6 +144,15 @@ export const ALERT_SIGNALS: { value: AlertSignal; label: string }[] = [
   { value: 'Metric', label: 'Metric value' },
   { value: 'TraceErrors', label: 'Traces with errors' },
   { value: 'TraceLatency', label: 'Request latency (ms)' },
+  { value: 'HostMetric', label: 'Host metric' },
+  { value: 'HostsDown', label: 'Hosts not reporting' },
+]
+export const HOST_METRICS: { value: string; label: string }[] = [
+  { value: 'cpu', label: 'CPU usage (%)' },
+  { value: 'memory', label: 'Memory usage (%)' },
+  { value: 'swap', label: 'Swap usage (%)' },
+  { value: 'disk', label: 'Fullest disk (%)' },
+  { value: 'load', label: 'Load average (1 min)' },
 ]
 export const COMPARISONS: { value: AlertComparison; label: string; symbol: string }[] = [
   { value: 'GreaterThan', label: 'is above', symbol: '>' },

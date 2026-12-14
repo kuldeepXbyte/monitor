@@ -98,6 +98,17 @@ OTEL_SERVICE_NAME=my-service
 Then open **Traces**, **Metrics** and **APM** in the UI. APM needs no extra setup: it reads standard OpenTelemetry span attributes (`http.*`, `db.*`, `server.address`, `exception.*` events, `code.*`). Database and code-level views only fill in if your app is instrumented for them.
 Note: counters arrive as cumulative totals, so the Metrics page defaults them to *Max* per bucket; rate/delta calculation is not implemented yet.
 
+## Infrastructure monitoring
+Install the **NexGuard agent** on each server to see CPU, memory, disks, network, processes, services, uptime and Docker containers under **Infrastructure** in the UI (the *Setup* tab there has copy-paste commands).
+```bash
+dotnet publish Agent/NexGuard.Agent -c Release -r linux-x64 --self-contained -o ./nexguard-agent    # or win-x64
+Agent__ServerUrl=https://your-nexguard Agent__ApiKey=<YOUR_API_KEY> ./nexguard-agent/NexGuard.Agent
+```
+- The API key is any application's key (Applications → API keys); the host is filed under that application. Windows and Linux are supported (macOS is not). Run it as a systemd unit or a Windows service (`sc.exe create NexGuardAgent binPath= "C:\NexGuard\NexGuard.Agent.exe" start= auto`).
+- Optional settings (env vars or `appsettings.json`): `Agent__IntervalSeconds` (30), `Agent__Services__0=nginx` (service state), `Agent__Checks__0__Name=db` + `Agent__Checks__0__Target=db.internal:5432` (TCP, or an `https://` URL for HTTP). Docker is used automatically when its socket/pipe is reachable (`Agent__Docker__Enabled=false` to skip).
+- **Kubernetes:** edit the key/URL in `Agent/deploy/kubernetes.yaml` and `kubectl apply -f` it; one read-only collector pod reports nodes, pods and workloads (usage needs metrics-server).
+- A host that stays silent for three reporting intervals (min. 90 s) is shown **down**. Alert rules can use *Host metric* (cpu, memory, swap, disk, load) and *Hosts not reporting*. Readings are kept 30 days (`Retention__InfraSampleDays`).
+
 ## Alerts and incidents
 In the UI: **Alerts â†’ Notification channels** (add a Slack/Teams/webhook URL, use *Send test*), then **Alerts â†’ Rules â†’ New rule**,
 e.g. "Log count (Error+) is at least 5 in 5 min", choose the channels, and watch **Incidents**.
@@ -122,6 +133,7 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `Alerts__IntervalSeconds` | Evaluation interval (clamped to 5â€“3600) | `30` |
 | `Alerts__AllowPrivateWebhookTargets` | Let notification channels reach loopback/private addresses. **Leave `false` in production** (SSRF protection); set `true` only to test against a local receiver | `false` |
 | `Alerts__PublicUrl` | Base URL of the web UI, added as a link in notifications | empty |
+| `Retention__InfraSampleDays` | Days of host readings kept | `30` |
 | `SuperAdmin__Email` / `SuperAdmin__Password` | Platform operator account, created on start if missing (dev: `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` in `.env`) | empty |
 | `SuperAdmin__RequireMfa` / `ImpersonationMinutes` | Admin API needs MFA / support-session lifetime | `true` (false in Development) / `30` |
 | `NEXGUARD_TEST_PG` | Admin connection string for tests | dev Postgres |
@@ -142,7 +154,7 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `GET /api/logs` | JWT | `applicationId, levels, search, service, environment, host, traceId, from, to, page, pageSize` |
 | `GET /api/logs/stats` · `/facets` · `/export?format=csv|ndjson` | JWT | analytics, filter values, download (same filters; export capped at `Logs:MaxExportRows`, audited) |
 | `PUT /api/organization/log-retention` | JWT (Administrator+) | `{ "days": 1..365 }` or `{ "days": null }` for the default |
-| `GET/POST /api/alert-rules`, `GET/PUT/DELETE /api/alert-rules/{id}` | JWT (writes: Developer+) | signals `LogCount`, `Metric`, `TraceErrors`, `TraceLatency`; deleting a rule resolves its open incidents |
+| `GET/POST /api/alert-rules`, `GET/PUT/DELETE /api/alert-rules/{id}` | JWT (writes: Developer+) | signals `LogCount`, `Metric`, `TraceErrors`, `TraceLatency`, `HostMetric`, `HostsDown`; deleting a rule resolves its open incidents |
 | `GET /api/alert-events` | JWT | rule fired/resolved history incl. notification delivery status |
 | `GET/POST /api/notification-channels`, `DELETE â€¦/{id}`, `POST â€¦/{id}/test` | JWT (writes: Developer+) | Webhook / Slack / Teams; the URL is encrypted at rest and never returned |
 | `GET /api/incidents`, `GET /api/incidents/{id}`, `POST â€¦/{id}/acknowledge`, `POST â€¦/{id}/resolve` | JWT (writes: Developer+) | opened when a rule fires, auto-resolved on recovery |
@@ -152,6 +164,8 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `GET /api/admin/organizations` · `…/{id}`, `POST …/{id}/suspend` · `unsuspend`, `PUT …/{id}/limits` | super admin | customer organizations; suspend needs a reason; limits = max members/apps + log-retention ceiling |
 | `GET /api/admin/users` · `…/{id}`, `POST …/{id}/disable` · `enable` · `revoke-sessions` · `impersonate`, `PUT …/{id}/verification` | super admin | customer accounts; disable and impersonate need a reason |
 | `PUT /api/admin/maintenance`, `GET/POST /api/admin/announcements`, `DELETE …/{id}` | super admin | maintenance mode; announcements |
+| `POST /api/ingest/infra` · `POST /api/ingest/kubernetes` | API key | host / cluster reports from the NexGuard agent |
+| `GET /api/infra/overview` · `hosts` · `hosts/{id}` · `hosts/{id}/series` · `containers` · `services` · `kubernetes/clusters[/{id}]` | JWT | infrastructure views (`applicationId` filter); `DELETE /api/infra/hosts/{id}` and `…/kubernetes/clusters/{id}` need Developer+ |
 | `GET /health` | â€“ | |
 
 OpenAPI document: `GET /openapi/v1.json` (Development only).

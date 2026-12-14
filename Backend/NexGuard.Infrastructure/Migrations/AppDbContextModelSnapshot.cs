@@ -552,6 +552,151 @@ namespace NexGuard.Infrastructure.Migrations
                     b.ToTable("incidents", (string)null);
                 });
 
+            modelBuilder.Entity("NexGuard.Domain.InfraHost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AgentVersion")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Architecture")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<int>("CpuCores")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("CpuPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("DiskMaxPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("FirstSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("IntervalSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double?>("Load1")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("MemoryPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<long>("MemoryTotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<double>("NetRxBytesPerSec")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("NetTxBytesPerSec")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OsDescription")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("ProcessCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SnapshotJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<double>("SwapPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<long>("UptimeSeconds")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "LastSeenAt");
+
+                    b.HasIndex("OrganizationId", "ApplicationId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("infra_hosts", (string)null);
+                });
+
+            modelBuilder.Entity("NexGuard.Domain.InfraSample", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<double>("CpuPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("DiskMaxPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("HostId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double?>("Load1")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("MemoryPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("NetRxBytesPerSec")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("NetTxBytesPerSec")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ProcessCount")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("SwapPercent")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("Timestamp")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Timestamp");
+
+                    b.HasIndex("HostId", "Timestamp");
+
+                    b.HasIndex("OrganizationId", "Timestamp");
+
+                    b.ToTable("infra_samples", (string)null);
+                });
+
             modelBuilder.Entity("NexGuard.Domain.Invitation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -599,6 +744,59 @@ namespace NexGuard.Infrastructure.Migrations
                     b.HasIndex("OrganizationId", "Email");
 
                     b.ToTable("invitations", (string)null);
+                });
+
+            modelBuilder.Entity("NexGuard.Domain.KubernetesCluster", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("FirstSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("IntervalSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("NodeCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("NodesReady")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("PodCount")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PodsUnhealthy")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SnapshotJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Version")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "ApplicationId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("kubernetes_clusters", (string)null);
                 });
 
             modelBuilder.Entity("NexGuard.Domain.LogEntry", b =>

@@ -108,6 +108,29 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
                 if (app is not null) q = q.Where(s => s.ApplicationId == app);
                 return await Aggregate(q.Select(s => s.DurationMs), rule.Aggregation, ct);
             }
+            case AlertSignal.HostMetric:
+            {
+                var q = db.InfraSamples.Where(s => s.OrganizationId == org && s.Timestamp >= from);
+                if (app is not null) q = q.Where(s => db.InfraHosts.Any(h => h.Id == s.HostId && h.ApplicationId == app));
+                IQueryable<double> values = rule.MetricName switch
+                {
+                    "cpu" => q.Select(s => s.CpuPercent),
+                    "memory" => q.Select(s => s.MemoryPercent),
+                    "swap" => q.Select(s => s.SwapPercent),
+                    "disk" => q.Select(s => s.DiskMaxPercent),
+                    "load" => q.Where(s => s.Load1 != null).Select(s => s.Load1!.Value),
+                    _ => throw new InvalidOperationException($"Unknown host metric '{rule.MetricName}'."),
+                };
+                return await Aggregate(values, rule.Aggregation, ct);
+            }
+            case AlertSignal.HostsDown:
+            {
+                // A host counts as down when its last report is older than the window. Always has a value (0 = all reporting), so
+                // the rule can resolve; hosts that never reported anything older than the window are not counted.
+                var q = db.InfraHosts.Where(h => h.OrganizationId == org && h.LastSeenAt < from && h.FirstSeenAt < from);
+                if (app is not null) q = q.Where(h => h.ApplicationId == app);
+                return await q.CountAsync(ct);
+            }
             default:
                 throw new ArgumentOutOfRangeException(nameof(rule), rule.Signal, "Unknown alert signal.");
         }
@@ -184,6 +207,8 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
             AlertSignal.Metric => $"{r.Aggregation} of {r.MetricName}",
             AlertSignal.TraceErrors => "Traces with errors",
             AlertSignal.TraceLatency => $"{r.Aggregation} root span duration (ms)",
+            AlertSignal.HostMetric => $"{r.Aggregation} host {r.MetricName} ({(r.MetricName == "load" ? "load average" : "%")})",
+            AlertSignal.HostsDown => "Hosts not reporting",
             _ => r.Signal.ToString(),
         };
         var op = r.Comparison switch { AlertComparison.GreaterThan => ">", AlertComparison.GreaterOrEqual => ">=", _ => "<" };

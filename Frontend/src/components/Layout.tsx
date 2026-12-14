@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Activity, Bell, Crown, Gauge, GitBranch, ShieldAlert, LayoutDashboard, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Server, Settings, Sun } from 'lucide-react'
+import { Activity, Bell, Crown, Gauge, HardDrive, GitBranch, ShieldAlert, LayoutDashboard, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Server, Settings, Sun } from 'lucide-react'
 import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -13,6 +13,7 @@ const NAV = [
   { to: '/overview', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/applications', label: 'Applications', icon: Server, end: false },
   { to: '/apm', label: 'APM', icon: Gauge, end: false },
+  { to: '/infrastructure', label: 'Infrastructure', icon: HardDrive, end: false },
   { to: '/logs', label: 'Logs', icon: ScrollText, end: false },
   { to: '/traces', label: 'Traces', icon: GitBranch, end: false },
   { to: '/metrics', label: 'Metrics', icon: Activity, end: false },

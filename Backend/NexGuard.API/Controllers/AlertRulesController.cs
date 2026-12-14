@@ -112,6 +112,10 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
                 return Bad("A metric name is required for metric alerts.");
             case AlertSignal.TraceLatency when r.Aggregation is not (MetricAggregation.Avg or MetricAggregation.Max):
                 return Bad("Latency alerts support Avg or Max only.");
+            case AlertSignal.HostMetric when r.MetricName is null || !Infra.InfraRules.HostMetricNames.Contains(r.MetricName.Trim()):
+                return Bad($"Choose a host metric: {string.Join(", ", Infra.InfraRules.HostMetricNames)}.");
+            case AlertSignal.HostMetric when r.Aggregation is not (MetricAggregation.Avg or MetricAggregation.Max):
+                return Bad("Host metric alerts support Avg or Max only.");
         }
 
         if (r.ApplicationId is { } appId && !await db.Applications.AnyAsync(a => a.Id == appId && a.OrganizationId == orgId && !a.IsArchived, ct))
@@ -129,8 +133,8 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
         rule.Signal = r.Signal;
         rule.Severity = r.Severity;
         // Only the parameters that belong to the signal are kept, so a rule never carries stale unrelated settings.
-        rule.MetricName = r.Signal == AlertSignal.Metric ? r.MetricName!.Trim() : null;
-        rule.Aggregation = r.Signal is AlertSignal.Metric or AlertSignal.TraceLatency ? r.Aggregation : MetricAggregation.Avg;
+        rule.MetricName = r.Signal is AlertSignal.Metric or AlertSignal.HostMetric ? r.MetricName!.Trim() : null;
+        rule.Aggregation = r.Signal is AlertSignal.Metric or AlertSignal.TraceLatency or AlertSignal.HostMetric ? r.Aggregation : MetricAggregation.Avg;
         rule.MinLogLevel = r.Signal == AlertSignal.LogCount ? r.MinLogLevel : null;
         rule.SearchText = r.Signal == AlertSignal.LogCount && !string.IsNullOrWhiteSpace(r.SearchText) ? r.SearchText.Trim() : null;
         rule.Comparison = r.Comparison;

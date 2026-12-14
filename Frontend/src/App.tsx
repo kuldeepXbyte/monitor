@@ -10,6 +10,7 @@ import ApmPage from './pages/ApmPage'
 import { ApplicationDetailPage, ApplicationsPage } from './pages/ApplicationPages'
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages/AuthPages'
 import { SettingsPage } from './pages/SettingsPages'
+import InfrastructurePage from './pages/InfrastructurePage'
 import LogsPage from './pages/LogsPage'
 import MetricsPage from './pages/MetricsPage'
 import OverviewPage from './pages/OverviewPage'
@@ -83,6 +84,7 @@ export default function App() {
               <Route path="applications/:id" element={<ApplicationDetailPage />} />
               <Route path="logs" element={<LogsPage />} />
               <Route path="apm" element={<ApmPage />} />
+              <Route path="infrastructure/*" element={<InfrastructurePage />} />
               <Route path="traces" element={<TracesPage />} />
               <Route path="traces/:traceId" element={<TraceDetailPage />} />
               <Route path="metrics" element={<MetricsPage />} />

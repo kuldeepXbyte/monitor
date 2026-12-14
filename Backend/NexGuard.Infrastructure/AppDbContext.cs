@@ -24,6 +24,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<LogEntry> Logs => Set<LogEntry>();
     public DbSet<SpanRecord> Spans => Set<SpanRecord>();
     public DbSet<MetricPoint> MetricPoints => Set<MetricPoint>();
+    public DbSet<InfraHost> InfraHosts => Set<InfraHost>();
+    public DbSet<InfraSample> InfraSamples => Set<InfraSample>();
+    public DbSet<KubernetesCluster> KubernetesClusters => Set<KubernetesCluster>();
     public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
     public DbSet<AlertRule> AlertRules => Set<AlertRule>();
     public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
@@ -231,6 +234,37 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.AttributesJson).HasColumnType("jsonb");
             e.HasIndex(x => new { x.OrganizationId, x.Name, x.Timestamp });
             e.HasIndex(x => new { x.OrganizationId, x.ApplicationId, x.Name, x.Timestamp });
+        });
+
+        b.Entity<InfraHost>(e =>
+        {
+            e.ToTable("infra_hosts");
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Platform).HasMaxLength(20).IsRequired();
+            e.Property(x => x.OsDescription).HasMaxLength(300);
+            e.Property(x => x.Architecture).HasMaxLength(30);
+            e.Property(x => x.IpAddress).HasMaxLength(64);
+            e.Property(x => x.AgentVersion).HasMaxLength(40);
+            e.Property(x => x.SnapshotJson).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.OrganizationId, x.ApplicationId, x.Name }).IsUnique();
+            e.HasIndex(x => new { x.OrganizationId, x.LastSeenAt });
+        });
+
+        b.Entity<InfraSample>(e =>
+        {
+            e.ToTable("infra_samples");
+            e.HasIndex(x => new { x.HostId, x.Timestamp });
+            e.HasIndex(x => new { x.OrganizationId, x.Timestamp });
+            e.HasIndex(x => x.Timestamp);
+        });
+
+        b.Entity<KubernetesCluster>(e =>
+        {
+            e.ToTable("kubernetes_clusters");
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Version).HasMaxLength(60);
+            e.Property(x => x.SnapshotJson).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.OrganizationId, x.ApplicationId, x.Name }).IsUnique();
         });
 
         b.Entity<NotificationChannel>(e =>
