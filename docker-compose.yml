@@ -41,6 +41,8 @@ services:
       Email__Smtp__Password: ${SMTP_PASSWORD:-}
       Email__Smtp__FromAddress: ${SMTP_FROM_ADDRESS:-}
       Email__Smtp__FromName: ${SMTP_FROM_NAME:-NexGuard}
+      Billing__TrialDays: ${BILLING_TRIAL_DAYS:-14}
+      Billing__ContactUrl: ${BILLING_CONTACT_URL:-}
       SuperAdmin__Email: ${SUPERADMIN_EMAIL:-}
       SuperAdmin__Password: ${SUPERADMIN_PASSWORD:-}
     depends_on:
@@ -55,6 +57,8 @@ services:
       context: Frontend
     ports:
       - "8088:80"
+    volumes:
+      - ./dist/agent:/usr/share/nginx/downloads:ro   # agent downloads for customers (scripts/publish-agent.ps1)
     depends_on:
       - api
 

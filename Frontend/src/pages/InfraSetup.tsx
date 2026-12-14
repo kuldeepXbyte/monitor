@@ -18,13 +18,15 @@ function Snippet({ title, code, note }: { title: string; code: string; note?: st
 export function InfraSetup() {
   const server = window.location.origin
 
-  const linux = `# on a machine with the .NET SDK (build once, copy the folder to your servers)
-dotnet publish Agent/NexGuard.Agent -c Release -r linux-x64 --self-contained -o ./nexguard-agent
+  const linux = `# download and unpack (no .NET SDK needed)
+sudo mkdir -p /opt/nexguard-agent
+curl -fsSL ${server}/downloads/nexguard-agent-linux-x64.tar.gz | sudo tar -xz -C /opt/nexguard-agent
+sudo chmod +x /opt/nexguard-agent/NexGuard.Agent
 
-# run it
+# try it in the foreground
 export Agent__ServerUrl=${server}
 export Agent__ApiKey=<YOUR_API_KEY>
-./nexguard-agent/NexGuard.Agent`
+/opt/nexguard-agent/NexGuard.Agent`
 
   const systemd = `# /etc/systemd/system/nexguard-agent.service
 [Unit]
@@ -53,10 +55,11 @@ WantedBy=multi-user.target
     "Checks": [ { "Name": "db", "Target": "db.internal:5432" } ]
   }
 }`
-  const windows = `# build (any machine with the .NET SDK), then copy the folder to C:\\NexGuard on the server
-dotnet publish Agent/NexGuard.Agent -c Release -r win-x64 --self-contained -o .\\nexguard-agent
+  const windows = `# download and unpack to C:\\NexGuard (no .NET SDK needed), in an elevated PowerShell
+Invoke-WebRequest ${server}/downloads/nexguard-agent-win-x64.zip -OutFile nexguard-agent.zip
+Expand-Archive nexguard-agent.zip -DestinationPath C:\\NexGuard
 
-# put appsettings.json (below) next to NexGuard.Agent.exe, then, in an elevated prompt:
+# put appsettings.json (below) next to NexGuard.Agent.exe, then:
 sc.exe create NexGuardAgent binPath= "C:\\NexGuard\\NexGuard.Agent.exe" start= auto
 sc.exe start NexGuardAgent`
 
@@ -82,9 +85,11 @@ Agent__Docker__Enabled=true                 # default: automatic (used when the 
 Agent__Kubernetes__Enabled=true
 Agent__Kubernetes__ClusterName=prod`
 
-  const k8s = `# 1. edit the Secret in the file: set ServerUrl (${server}), the API key and the cluster name
-# 2. deploy the cluster collector
-kubectl apply -f Agent/deploy/kubernetes.yaml
+  const k8s = `# 1. download the manifest
+curl -fsSLO ${server}/downloads/kubernetes.yaml
+# 2. edit it: set ServerUrl (${server}), the API key (Secret) and the cluster name
+# 3. deploy the cluster collector
+kubectl apply -f kubernetes.yaml
 kubectl -n nexguard get pods`
 
   return (
@@ -105,13 +110,13 @@ kubectl -n nexguard get pods`
 
       <Card className="space-y-4 p-4">
         <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Linux</h3>
-        <Snippet title="Build and run" code={linux} />
+        <Snippet title="Download and run" code={linux} />
         <Snippet title="Run as a service (systemd)" code={systemd} />
       </Card>
 
       <Card className="space-y-4 p-4">
         <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Windows</h3>
-        <Snippet title="Build and install as a Windows service" code={windows} />
+        <Snippet title="Download and install as a Windows service" code={windows} />
         <Snippet title="appsettings.json (next to NexGuard.Agent.exe)" code={windowsConfig} />
       </Card>
 

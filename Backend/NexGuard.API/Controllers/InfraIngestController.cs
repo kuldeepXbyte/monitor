@@ -64,7 +64,8 @@ public sealed class InfraIngestController(AppDbContext db, ILogger<InfraIngestCo
         var cpu = Pct(req.CpuPercent, 100);
         var load = req.Load1 is { } l1 && double.IsFinite(l1) ? Math.Max(0, l1) : (double?)null;
 
-        var host = await FindOrCreateAsync(orgId, appId, name, now, ct);
+        var (host, refused) = await FindOrCreateAsync(orgId, appId, name, now, ct);
+        if (host is null) return Conflict(new ProblemDetails { Status = 409, Title = refused });
         var interval = Math.Clamp(req.Host.IntervalSeconds <= 0 ? 30 : req.Host.IntervalSeconds, 5, 3600);
 
         db.InfraSamples.Add(new InfraSample
@@ -148,18 +149,20 @@ public sealed class InfraIngestController(AppDbContext db, ILogger<InfraIngestCo
     }
 
     /// <summary>First report creates the host. Two first reports racing hit the unique index; the loser re-reads the winner's row.</summary>
-    private async Task<InfraHost> FindOrCreateAsync(Guid orgId, Guid appId, string name, DateTime now, CancellationToken ct)
+    private async Task<(InfraHost? Host, string? Refused)> FindOrCreateAsync(Guid orgId, Guid appId, string name, DateTime now, CancellationToken ct)
     {
         var host = await db.InfraHosts.FirstOrDefaultAsync(h => h.OrganizationId == orgId && h.ApplicationId == appId && h.Name == name, ct);
-        if (host is not null) return host;
+        if (host is not null) return (host, null);
+
+        if (await Admin.OrgLimits.HostLimitAsync(db, orgId, ct) is { } limit) return (null, limit);
 
         host = new InfraHost { OrganizationId = orgId, ApplicationId = appId, Name = name, FirstSeenAt = now, LastSeenAt = DateTime.UnixEpoch };
         db.InfraHosts.Add(host);
-        try { await db.SaveChangesAsync(ct); return host; }
+        try { await db.SaveChangesAsync(ct); return (host, null); }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             db.Entry(host).State = EntityState.Detached;
-            return await db.InfraHosts.FirstAsync(h => h.OrganizationId == orgId && h.ApplicationId == appId && h.Name == name, ct);
+            return (await db.InfraHosts.FirstAsync(h => h.OrganizationId == orgId && h.ApplicationId == appId && h.Name == name, ct), null);
         }
     }
 

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using NexGuard.API.Billing;
 using NexGuard.API.Security;
 using NexGuard.Infrastructure;
 
@@ -30,6 +31,8 @@ public static class TokenRevalidation
                 m.User.IsSuperAdmin,
                 Mfa = m.User.MfaEnabledAt != null,
                 Suspended = m.Organization!.SuspendedAt != null,
+                m.Organization.Plan,
+                m.Organization.PlanEndsAt,
             })
             .FirstOrDefaultAsync(ct);
         if (info is null) { ctx.Fail("Not a member of this organization any more."); return; }
@@ -54,6 +57,7 @@ public static class TokenRevalidation
 
         if (info.Mfa) identity.AddClaim(new Claim(Claims.Mfa, "1"));
         if (info.Suspended) identity.AddClaim(new Claim(Claims.Suspended, "1"));
+        if (PlanCatalog.IsExpired(info.Plan, info.PlanEndsAt, DateTime.UtcNow)) identity.AddClaim(new Claim(Claims.PlanExpired, "1"));
     }
 }
 

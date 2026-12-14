@@ -61,6 +61,9 @@ builder.Services.AddSingleton<PlatformSettingsCache>();
 builder.Services.AddSingleton<WorkerStatusRegistry>();
 builder.Services.AddScoped<IPlatformAudit, PlatformAudit>();
 
+// ---------- Billing / plans ----------
+builder.Services.Configure<NexGuard.API.Billing.BillingOptions>(builder.Configuration.GetSection(NexGuard.API.Billing.BillingOptions.Section));
+
 // ---------- Retention ----------
 builder.Services.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
 builder.Services.AddScoped<RetentionProcessor>();

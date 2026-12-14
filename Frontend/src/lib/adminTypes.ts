@@ -1,10 +1,11 @@
-import type { AppEnvironment, OrgRole, Paged } from './types'
+import type { AppEnvironment, OrgRole, Paged, PlanTier } from './types'
 
 export interface AdminMe { isSuperAdmin: boolean; mfaEnabled: boolean; mfaRequired: boolean; allowed: boolean }
 
 export interface AdminOrg {
   id: string; name: string; createdAt: string; members: number; applications: number; ownerEmail: string | null
   lastIngestAt: string | null; suspendedAt: string | null; suspendedReason: string | null; isPlatform: boolean
+  plan: PlanTier; planEndsAt: string | null
 }
 export interface AdminOrgLimits { maxMembers: number | null; maxApplications: number | null; logRetentionMaxDays: number | null; logRetentionDays: number; serverMaxLogRetentionDays: number }
 export interface AdminOrgMember { userId: string; email: string; displayName: string; role: OrgRole; joinedAt: string; disabled: boolean; mfaEnabled: boolean }

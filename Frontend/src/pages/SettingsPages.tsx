@@ -23,8 +23,9 @@ import {
 } from '../lib/types'
 import { canAdminister, useAuth } from '../store/auth'
 import { toast } from '../store/ui'
+import { BillingTab } from './BillingTab'
 
-type Tab = 'security' | 'organization' | 'team' | 'audit'
+type Tab = 'security' | 'organization' | 'team' | 'billing' | 'audit'
 
 const roleTone = (r: OrgRole) => (r === 'Owner' ? 'purple' : r === 'Administrator' ? 'blue' : r === 'Developer' ? 'green' : 'neutral')
 const fmt = (iso: string) => new Date(iso).toLocaleString()
@@ -40,6 +41,7 @@ export function SettingsPage() {
     { key: 'security', label: 'Security' },
     { key: 'organization', label: 'Organization' },
     { key: 'team', label: 'Team' },
+    { key: 'billing', label: 'Plan & billing' },
     ...(admin ? [{ key: 'audit' as const, label: 'Audit log' }] : []),
   ]
   const requested = params.get('tab') as Tab | null
@@ -64,6 +66,7 @@ export function SettingsPage() {
       {tab === 'security' && <SecurityTab />}
       {tab === 'organization' && <OrganizationTab />}
       {tab === 'team' && <TeamTab />}
+      {tab === 'billing' && <BillingTab />}
       {tab === 'audit' && admin && <AuditTab />}
     </>
   )

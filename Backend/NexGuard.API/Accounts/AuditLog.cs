@@ -20,6 +20,7 @@ public static class AuditActions
     public const string OrganizationCreated = "org.created";
     public const string OrganizationRenamed = "org.renamed";
     public const string LogRetentionChanged = "org.log_retention_changed";
+    public const string PlanChanged = "org.plan_changed";
     public const string LogsExported = "logs.exported";
     public const string SupportAccess = "support.impersonation";
     public const string HostRemoved = "infra.host_removed";

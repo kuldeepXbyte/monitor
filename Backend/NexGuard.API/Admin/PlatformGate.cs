@@ -10,6 +10,7 @@ public static class GateCodes
 {
     public const string Maintenance = "maintenance";
     public const string OrganizationSuspended = "org_suspended";
+    public const string PlanRequired = "plan_required";
     public const string ImpersonationReadOnly = "impersonation_read_only";
 }
 
@@ -36,7 +37,8 @@ public sealed class PlatformSettingsCache(IServiceScopeFactory scopes, IMemoryCa
 /// <summary>
 /// Runs after authentication and before authorization. It enforces, for every API call:
 /// impersonation sessions are read-only; maintenance mode stops everything except sign-in, the admin portal and super admins;
-/// a suspended organization's members are refused (except to sign out or switch organization).
+/// a suspended organization's members are refused (except to sign out or switch organization);
+/// an organization without a valid plan (trial over, paid period ended) is refused with 402 except sign-in, organization switching and the Billing page.
 /// </summary>
 public sealed class PlatformGateMiddleware(RequestDelegate next, PlatformSettingsCache settings)
 {
@@ -74,8 +76,19 @@ public sealed class PlatformGateMiddleware(RequestDelegate next, PlatformSetting
             return;
         }
 
+        // 402: the organization has no valid plan. Support sessions may still look (read-only), so staff can see what the customer sees.
+        if (authed && !impersonating && user.HasClaim(Claims.PlanExpired, "1") && !IsAllowedWithoutPlan(path))
+        {
+            await Refuse(ctx, 402, GateCodes.PlanRequired, "This organization has no active plan. Choose a plan to continue, or switch to another organization.");
+            return;
+        }
+
         await next(ctx);
     }
+
+    private static bool IsAllowedWithoutPlan(PathString p) =>
+        p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/organizations") || p.StartsWithSegments("/api/organization")
+        || p.StartsWithSegments("/api/billing") || p.StartsWithSegments("/api/announcements");
 
     private static bool IsAlwaysAvailable(PathString p) =>
         p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/admin") || p.StartsWithSegments("/api/announcements");

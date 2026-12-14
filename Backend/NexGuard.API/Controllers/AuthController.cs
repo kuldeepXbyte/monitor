@@ -17,7 +17,7 @@ namespace NexGuard.API.Controllers;
 [EnableRateLimiting("auth")]
 public sealed class AuthController(
     AppDbContext db, SessionService sessions, MfaService mfa, IAuditLog audit, IOptions<AppOptions> app, IOptions<EmailOptions> emailOptions,
-    IEmailService email, IConfiguration config, ILogger<AuthController> log) : ControllerBase
+    IEmailService email, IConfiguration config, IOptions<Billing.BillingOptions> billing, ILogger<AuthController> log) : ControllerBase
 {
     private const string EmailNotVerifiedCode = "email_not_verified";
     private const string AccountDisabledCode = "account_disabled";
@@ -39,7 +39,7 @@ public sealed class AuthController(
         if (await db.Users.AnyAsync(u => u.Email == email, ct))
             return Conflict(Fail("An account with this email already exists.", StatusCodes.Status409Conflict));
 
-        var org = new Organization { Name = req.OrganizationName.Trim() };
+        var org = new Organization { Name = req.OrganizationName.Trim(), Plan = PlanTier.Trial, PlanEndsAt = billing.Value.TrialEnd(DateTime.UtcNow) };
         var user = new User
         {
             Email = email,

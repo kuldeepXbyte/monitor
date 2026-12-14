@@ -46,6 +46,13 @@ docker compose --profile full up --build
 ```
 When serving over HTTPS set `SECURE_COOKIES=true`.
 
+## Running NexGuard as a paid service (SaaS)
+You host the server; customers get an account, a plan and the **agent download**, never the source code.
+- **Keep the repository private.** Build the API and web images in your own CI from it and deploy them from a private registry (or `docker compose --profile full up --build` on your server). Customers only ever reach the running site.
+- **Plans.** Every new sign-up gets a free trial (`Billing__TrialDays`, default 14). When a trial or paid period ends, the organization is locked (HTTP 402 `plan_required`, API keys refused) until a plan is assigned; its data is kept. A plan sets limits (members, applications, hosts, log retention); they live in `Backend/NexGuard.API/Billing/PlanCatalog.cs`. After a sale, a super admin opens **Admin → Customers → the organization → Plan** and assigns Starter / Team / Business for N days (or no end date). `Billing__ContactUrl` is where the customer's **Settings → Plan & billing** page sends them to buy. There is no online payment yet (see Agent.md §7).
+- **The host agent is a download.** Run `./scripts/publish-agent.ps1 -Version 1.0.0 -Image <your-registry>/nexguard-agent:1.0.0` after each agent release. It writes self-contained Linux/Windows builds, the Kubernetes manifest and checksums to `dist/agent`, which the web container serves at `/downloads/`; the Infrastructure → Setup page links to those files. For the Kubernetes collector also `docker build -f Agent/NexGuard.Agent/Dockerfile -t <your-registry>/nexguard-agent:1.0.0 .` and push it (use `imagePullSecrets` if the registry is private).
+- **What is and is not protected.** The browser receives a minified bundle without source maps; the server runs only in your infrastructure. The agent binary is .NET and can be decompiled by anyone who downloads it, so keep nothing secret in it (it has none: it only holds the customer's own API key).
+
 ## Email (SMTP) and account verification
 New accounts must verify their email before they can sign in: registering sends a link (single use; valid 24 h by default, `Email__VerificationMinutes`) to
 `<App:PublicUrl>/verify-email?token=â€¦`. All email goes through one reusable service (`IEmailService.Enqueue`) into an
@@ -101,12 +108,15 @@ Note: counters arrive as cumulative totals, so the Metrics page defaults them to
 ## Infrastructure monitoring
 Install the **NexGuard agent** on each server to see CPU, memory, disks, network, processes, services, uptime and Docker containers under **Infrastructure** in the UI (the *Setup* tab there has copy-paste commands).
 ```bash
-dotnet publish Agent/NexGuard.Agent -c Release -r linux-x64 --self-contained -o ./nexguard-agent    # or win-x64
-Agent__ServerUrl=https://your-nexguard Agent__ApiKey=<YOUR_API_KEY> ./nexguard-agent/NexGuard.Agent
+# no source code or .NET SDK needed: download the prebuilt agent from your NexGuard site (Windows: nexguard-agent-win-x64.zip)
+sudo mkdir -p /opt/nexguard-agent && curl -fsSL https://your-nexguard/downloads/nexguard-agent-linux-x64.tar.gz | sudo tar -xz -C /opt/nexguard-agent
+sudo chmod +x /opt/nexguard-agent/NexGuard.Agent
+Agent__ServerUrl=https://your-nexguard Agent__ApiKey=<YOUR_API_KEY> /opt/nexguard-agent/NexGuard.Agent
 ```
+(Operators: the downloads are produced by `scripts/publish-agent.ps1`, see *Running NexGuard as a paid service*.)
 - The API key is any application's key (Applications → API keys); the host is filed under that application. Windows and Linux are supported (macOS is not). Run it as a systemd unit or a Windows service (`sc.exe create NexGuardAgent binPath= "C:\NexGuard\NexGuard.Agent.exe" start= auto`).
 - Optional settings (env vars or `appsettings.json`): `Agent__IntervalSeconds` (30), `Agent__Services__0=nginx` (service state), `Agent__Checks__0__Name=db` + `Agent__Checks__0__Target=db.internal:5432` (TCP, or an `https://` URL for HTTP). Docker is used automatically when its socket/pipe is reachable (`Agent__Docker__Enabled=false` to skip).
-- **Kubernetes:** edit the key/URL in `Agent/deploy/kubernetes.yaml` and `kubectl apply -f` it; one read-only collector pod reports nodes, pods and workloads (usage needs metrics-server).
+- **Kubernetes:** download `https://your-nexguard/downloads/kubernetes.yaml`, edit the key/URL and `kubectl apply -f` it; one read-only collector pod reports nodes, pods and workloads (usage needs metrics-server).
 - A host that stays silent for three reporting intervals (min. 90 s) is shown **down**. Alert rules can use *Host metric* (cpu, memory, swap, disk, load) and *Hosts not reporting*. Readings are kept 30 days (`Retention__InfraSampleDays`).
 
 ## Alerts and incidents
@@ -134,6 +144,7 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `Alerts__AllowPrivateWebhookTargets` | Let notification channels reach loopback/private addresses. **Leave `false` in production** (SSRF protection); set `true` only to test against a local receiver | `false` |
 | `Alerts__PublicUrl` | Base URL of the web UI, added as a link in notifications | empty |
 | `Retention__InfraSampleDays` | Days of host readings kept | `30` |
+| `Billing__TrialDays` / `Billing__ContactUrl` | Free-trial length for new sign-ups (0-90) / where "Contact sales" on the Billing page points (`https://` or `mailto:`) | `14` / empty |
 | `SuperAdmin__Email` / `SuperAdmin__Password` | Platform operator account, created on start if missing (dev: `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` in `.env`) | empty |
 | `SuperAdmin__RequireMfa` / `ImpersonationMinutes` | Admin API needs MFA / support-session lifetime | `true` (false in Development) / `30` |
 | `NEXGUARD_TEST_PG` | Admin connection string for tests | dev Postgres |

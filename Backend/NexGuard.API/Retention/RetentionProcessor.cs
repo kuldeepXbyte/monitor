@@ -1,3 +1,4 @@
+using NexGuard.API.Billing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NexGuard.Infrastructure;
@@ -23,12 +24,12 @@ public sealed class RetentionProcessor(AppDbContext db, IOptionsMonitor<Retentio
 
         var batch = Math.Clamp(o.BatchSize, 100, 100_000);
         var maxBatches = Math.Clamp(o.MaxBatchesPerOrganization, 1, 10_000);
-        var orgs = await db.Organizations.AsNoTracking().Select(x => new { x.Id, x.LogRetentionDays, x.LogRetentionMaxDays }).ToListAsync(ct);
+        var orgs = await db.Organizations.AsNoTracking().Select(x => new { x.Id, x.LogRetentionDays, x.LogRetentionMaxDays, x.Plan }).ToListAsync(ct);
 
         long total = 0;
         foreach (var org in orgs)
         {
-            var cutoff = nowUtc.AddDays(-o.EffectiveLogDays(org.LogRetentionDays, org.LogRetentionMaxDays));
+            var cutoff = nowUtc.AddDays(-o.EffectiveLogDays(org.LogRetentionDays, PlanCatalog.RetentionCap(org.Plan, org.LogRetentionMaxDays)));
             for (var i = 0; i < maxBatches; i++)
             {
                 var deleted = await db.Database.ExecuteSqlRawAsync(

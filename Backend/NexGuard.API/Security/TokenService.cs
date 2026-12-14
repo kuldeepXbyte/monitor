@@ -32,6 +32,8 @@ public static class Claims
     public const string Mfa = "mfa";
     /// <summary>"1" when the token's organization is suspended.</summary>
     public const string Suspended = "susp";
+    /// <summary>"1" when the token's organization has no valid plan (trial over or paid period ended).</summary>
+    public const string PlanExpired = "plan_expired";
     /// <summary>Present only on support (impersonation) tokens: the super admin's user id and email.</summary>
     public const string Impersonator = "imp";
     public const string ImpersonatorEmail = "imp_email";

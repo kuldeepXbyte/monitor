@@ -36,7 +36,9 @@ public sealed class OrganizationsController(AppDbContext db, SessionService sess
         if (await db.OrganizationMembers.CountAsync(m => m.UserId == userId, ct) >= MaxOrganizationsPerUser)
             return Conflict(new ProblemDetails { Status = 409, Title = $"An account can belong to at most {MaxOrganizationsPerUser} organizations." });
 
-        var org = new Organization { Name = req.Name.Trim() };
+        // The free trial is once per sign-up (see AuthController.Register). Further organizations need a plan before they can be used,
+        // otherwise anyone could chain trials by creating organizations.
+        var org = new Organization { Name = req.Name.Trim(), Plan = PlanTier.Trial, PlanEndsAt = DateTime.UtcNow };
         db.Organizations.Add(org);
         db.OrganizationMembers.Add(new OrganizationMember { OrganizationId = org.Id, UserId = userId, Role = OrgRole.Owner });
         audit.Record(org.Id, AuditActions.OrganizationCreated, "organization", org.Id.ToString(), org.Name);
@@ -49,11 +51,11 @@ public sealed class OrganizationsController(AppDbContext db, SessionService sess
     {
         var orgId = User.OrgId();
         var org = await db.Organizations.AsNoTracking().Where(o => o.Id == orgId)
-            .Select(o => new { o.Id, o.Name, o.CreatedAt, o.LogRetentionDays, o.LogRetentionMaxDays, Members = db.OrganizationMembers.Count(m => m.OrganizationId == o.Id) })
+            .Select(o => new { o.Id, o.Name, o.CreatedAt, o.LogRetentionDays, o.LogRetentionMaxDays, o.Plan, Members = db.OrganizationMembers.Count(m => m.OrganizationId == o.Id) })
             .FirstOrDefaultAsync(ct);
         if (org is null) return NotFound();
         var r = retention.Value;
-        return new OrganizationDto(org.Id, org.Name, org.CreatedAt, org.Members, r.EffectiveLogDays(org.LogRetentionDays, org.LogRetentionMaxDays), org.LogRetentionDays is null, r.CeilingDays(org.LogRetentionMaxDays));
+        return new OrganizationDto(org.Id, org.Name, org.CreatedAt, org.Members, r.EffectiveLogDays(org.LogRetentionDays, Billing.PlanCatalog.RetentionCap(org.Plan, org.LogRetentionMaxDays)), org.LogRetentionDays is null, r.CeilingDays(Billing.PlanCatalog.RetentionCap(org.Plan, org.LogRetentionMaxDays)));
     }
 
     /// <summary>How many days of logs this organization keeps (1 to the server maximum). Older logs are deleted by the background cleanup.</summary>
@@ -65,14 +67,15 @@ public sealed class OrganizationsController(AppDbContext db, SessionService sess
         var org = await db.Organizations.FirstOrDefaultAsync(o => o.Id == orgId, ct);
         if (org is null) return NotFound();
 
-        var max = retention.Value.CeilingDays(org.LogRetentionMaxDays);
+        var cap = Billing.PlanCatalog.RetentionCap(org.Plan, org.LogRetentionMaxDays);
+        var max = retention.Value.CeilingDays(cap);
         if (req.Days is { } d && (d < 1 || d > max))
             return BadRequest(new ProblemDetails { Status = 400, Title = $"Log retention must be between 1 and {max} days." });
 
-        var before = retention.Value.EffectiveLogDays(org.LogRetentionDays, org.LogRetentionMaxDays);
+        var before = retention.Value.EffectiveLogDays(org.LogRetentionDays, cap);
         org.LogRetentionDays = req.Days;
         audit.Record(orgId, AuditActions.LogRetentionChanged, "organization", orgId.ToString(),
-            $"{before} → {retention.Value.EffectiveLogDays(req.Days, org.LogRetentionMaxDays)} days{(req.Days is null ? " (default)" : "")}");
+            $"{before} → {retention.Value.EffectiveLogDays(req.Days, cap)} days{(req.Days is null ? " (default)" : "")}");
         await db.SaveChangesAsync(ct);
         return await Current(ct);
     }

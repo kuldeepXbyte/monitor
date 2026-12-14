@@ -57,7 +57,7 @@ public sealed class AdminCustomersController(
         db.Applications.Count(a => a.OrganizationId == o.Id && !a.IsArchived),
         db.OrganizationMembers.Where(m => m.OrganizationId == o.Id && m.Role == OrgRole.Owner).OrderBy(m => m.JoinedAt).Select(m => m.User!.Email).FirstOrDefault(),
         db.ApiKeys.Where(k => k.OrganizationId == o.Id).Max(k => k.LastUsedAt),
-        o.SuspendedAt, o.SuspendedReason, o.IsPlatform));
+        o.SuspendedAt, o.SuspendedReason, o.IsPlatform, o.Plan, o.PlanEndsAt));
 
     [HttpGet("organizations/{id:guid}")]
     public async Task<ActionResult<AdminOrgDetailDto>> Organization(Guid id, CancellationToken ct)
@@ -65,7 +65,7 @@ public sealed class AdminCustomersController(
         var org = await ProjectOrgs(db.Organizations.AsNoTracking().Where(o => o.Id == id)).FirstOrDefaultAsync(ct);
         if (org is null) return NotFound();
         var raw = await db.Organizations.AsNoTracking().Where(o => o.Id == id)
-            .Select(o => new { o.MaxMembers, o.MaxApplications, o.LogRetentionMaxDays, o.LogRetentionDays }).FirstAsync(ct);
+            .Select(o => new { o.MaxMembers, o.MaxApplications, o.LogRetentionMaxDays, o.LogRetentionDays, o.Plan }).FirstAsync(ct);
         var r = retention.Value;
 
         var members = await db.OrganizationMembers.AsNoTracking().Where(m => m.OrganizationId == id).OrderBy(m => m.JoinedAt)
@@ -87,7 +87,7 @@ public sealed class AdminCustomersController(
             .Select(e => new AuditEntryDto(e.Id, e.Timestamp, e.ActorEmail, e.Action, e.TargetType, e.TargetId, e.Detail, e.Ip)).ToListAsync(ct);
 
         var limits = new AdminOrgLimitsDto(raw.MaxMembers, raw.MaxApplications, raw.LogRetentionMaxDays,
-            r.EffectiveLogDays(raw.LogRetentionDays, raw.LogRetentionMaxDays), r.MaxDays);
+            r.EffectiveLogDays(raw.LogRetentionDays, Billing.PlanCatalog.RetentionCap(raw.Plan, raw.LogRetentionMaxDays)), r.MaxDays);
         return new AdminOrgDetailDto(org, limits, members, apps, usage, activity);
     }
 
@@ -112,6 +112,37 @@ public sealed class AdminCustomersController(
         org.SuspendedAt = null;
         org.SuspendedReason = null;
         audit.Record(PlatformActions.OrgUnsuspended, "organization", id.ToString(), id);
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Assign a plan after a sale (until a payment provider is wired in), extend a trial, or end access. Give either <c>days</c> (from now)
+    /// or <c>endsAt</c>; neither = no end date. <c>Internal</c> is reserved for the platform organization.
+    /// </summary>
+    [HttpPut("organizations/{id:guid}/plan")]
+    public async Task<IActionResult> SetPlan(Guid id, SetPlanRequest req, CancellationToken ct)
+    {
+        var org = await db.Organizations.FirstOrDefaultAsync(o => o.Id == id, ct);
+        if (org is null) return NotFound();
+        if (req.Plan == PlanTier.Internal != org.IsPlatform)
+            return BadRequest(new ProblemDetails { Status = 400, Title = "The Internal plan belongs to the platform organization only." });
+        if (req.Days is not null && req.EndsAt is not null)
+            return BadRequest(new ProblemDetails { Status = 400, Title = "Give either days or endsAt, not both." });
+        if (req.EndsAt is { } e && e.ToUniversalTime() > DateTime.UtcNow.AddYears(10))
+            return BadRequest(new ProblemDetails { Status = 400, Title = "endsAt is too far in the future." });
+
+        var now = DateTime.UtcNow;
+        var ends = req.Plan == PlanTier.Internal ? null : req.Days is { } d ? now.AddDays(d) : req.EndsAt?.ToUniversalTime();
+        if (req.Plan == PlanTier.Trial && ends is null)
+            return BadRequest(new ProblemDetails { Status = 400, Title = "A trial needs an end date (days or endsAt)." });
+
+        var before = $"{org.Plan} until {org.PlanEndsAt?.ToString("u") ?? "no end"}";
+        org.Plan = req.Plan;
+        org.PlanEndsAt = ends;
+        audit.Record(PlatformActions.OrgPlanChanged, "organization", id.ToString(), id,
+            $"{before} → {req.Plan} until {ends?.ToString("u") ?? "no end"}{(string.IsNullOrWhiteSpace(req.Note) ? "" : $" ({req.Note.Trim()})")}");
+        orgAudit.Record(id, AuditActions.PlanChanged, "organization", id.ToString(), $"{req.Plan} until {ends?.ToString("u") ?? "no end"}");
         await db.SaveChangesAsync(ct);
         return NoContent();
     }

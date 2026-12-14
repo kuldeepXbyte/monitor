@@ -11,7 +11,7 @@ public sealed record AdminMeDto(bool IsSuperAdmin, bool MfaEnabled, bool MfaRequ
 // ---------- Organizations ----------
 public sealed record AdminOrgDto(
     Guid Id, string Name, DateTime CreatedAt, int Members, int Applications, string? OwnerEmail, DateTime? LastIngestAt,
-    DateTime? SuspendedAt, string? SuspendedReason, bool IsPlatform);
+    DateTime? SuspendedAt, string? SuspendedReason, bool IsPlatform, PlanTier Plan, DateTime? PlanEndsAt);
 
 public sealed record AdminOrgLimitsDto(int? MaxMembers, int? MaxApplications, int? LogRetentionMaxDays, int LogRetentionDays, int ServerMaxLogRetentionDays);
 
@@ -30,6 +30,9 @@ public sealed record ReasonRequest([Required, MinLength(5), MaxLength(500)] stri
 /// <summary>Null clears a limit. Lowering the retention ceiling below what the organization uses deletes older logs at the next cleanup.</summary>
 public sealed record OrgLimitsRequest(
     [Range(1, 100_000)] int? MaxMembers, [Range(1, 100_000)] int? MaxApplications, [Range(1, 3650)] int? LogRetentionMaxDays);
+
+/// <param name="Days">Plan runs this many days from now. Or give <paramref name="EndsAt"/>. Neither = no end date (paid plans only).</param>
+public sealed record SetPlanRequest(PlanTier Plan, [Range(1, 3650)] int? Days, DateTime? EndsAt, [MaxLength(300)] string? Note);
 
 // ---------- Users ----------
 public sealed record AdminUserDto(

@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using NexGuard.API.Billing;
 using NexGuard.Infrastructure;
 
 namespace NexGuard.API.Security;
@@ -40,12 +41,13 @@ public sealed class ApiKeyAuthHandler(
         var hash = TokenService.Sha256Hex(header.ToString().Trim());
         var row = await db.ApiKeys
             .Where(k => k.KeyHash == hash)
-            .Select(k => new { Key = k, k.Application, Suspended = db.Organizations.Any(o => o.Id == k.OrganizationId && o.SuspendedAt != null) })
+            .Select(k => new { Key = k, k.Application, Org = db.Organizations.Where(o => o.Id == k.OrganizationId).Select(o => new { o.SuspendedAt, o.Plan, o.PlanEndsAt }).First() })
             .FirstOrDefaultAsync(Context.RequestAborted);
         var key = row?.Key;
 
-        // One generic failure for unknown / revoked / archived / suspended so callers cannot probe which.
-        if (row is null || key is null || key.RevokedAt is not null || key.Application is null || key.Application.IsArchived || row.Suspended)
+        // One generic failure for unknown / revoked / archived / suspended / no valid plan so callers cannot probe which.
+        if (row is null || key is null || key.RevokedAt is not null || key.Application is null || key.Application.IsArchived
+            || row.Org.SuspendedAt is not null || PlanCatalog.IsExpired(row.Org.Plan, row.Org.PlanEndsAt, DateTime.UtcNow))
             return AuthenticateResult.Fail("Invalid API key.");
 
         var now = DateTime.UtcNow;

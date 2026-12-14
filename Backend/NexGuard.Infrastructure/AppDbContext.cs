@@ -41,6 +41,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.ToTable("organizations");
             e.Property(x => x.Name).HasMaxLength(120).IsRequired();
             e.Property(x => x.SuspendedReason).HasMaxLength(500);
+            e.Property(x => x.Plan).HasConversion<string>().HasMaxLength(20);
         });
 
         b.Entity<PlatformAuditEntry>(e =>

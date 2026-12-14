@@ -7,6 +7,8 @@ import { defineConfig } from 'vite'
 // That keeps the httpOnly refresh cookie first-party (SameSite=Strict) and avoids CORS entirely.
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // Production bundles ship minified and WITHOUT source maps, so customers' browsers never receive readable source.
+  build: { sourcemap: false },
   server: {
     port: 3000,
     strictPort: true,

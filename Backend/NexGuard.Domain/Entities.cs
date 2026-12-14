@@ -26,6 +26,11 @@ public class Organization
     public int? MaxApplications { get; set; }
     /// <summary>Lowers the ceiling the organization may choose for <see cref="LogRetentionDays"/>.</summary>
     public int? LogRetentionMaxDays { get; set; }
+
+    /// <summary>What the organization has bought. New sign-ups start on <see cref="PlanTier.Trial"/>. The plan's limits apply unless a super admin override above is set.</summary>
+    public PlanTier Plan { get; set; } = PlanTier.Trial;
+    /// <summary>When the trial or paid period ends. Null = no end (paid until a super admin changes it, and the internal plan). After this the organization is locked until a plan is assigned.</summary>
+    public DateTime? PlanEndsAt { get; set; }
 }
 
 public class User

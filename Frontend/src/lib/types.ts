@@ -443,3 +443,14 @@ export interface LogFacets {
   hosts: string[]
   environments: string[]
 }
+
+// ---------- Plans / billing ----------
+export type PlanTier = 'Trial' | 'Starter' | 'Team' | 'Business' | 'Internal'
+export type PlanStatus = 'Trial' | 'Active' | 'Expired'
+/** null = unlimited */
+export interface PlanLimits { members: number | null; applications: number | null; hosts: number | null; logRetentionDays: number | null }
+export interface PlanOffer { plan: PlanTier; name: string; limits: PlanLimits }
+export interface Billing {
+  plan: PlanTier; planName: string; status: PlanStatus; endsAt: string | null; daysLeft: number | null
+  limits: PlanLimits; usage: { members: number; applications: number; hosts: number }; plans: PlanOffer[]; contactUrl: string | null
+}

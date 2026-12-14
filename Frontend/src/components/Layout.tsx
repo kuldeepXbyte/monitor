@@ -5,7 +5,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useAuth } from '../store/auth'
 import { useGate } from '../store/gate'
-import { PlatformBanners, SuspendedNotice } from './PlatformBanners'
+import { PlanRequiredNotice, PlatformBanners, SuspendedNotice } from './PlatformBanners'
 import { useUi, type Theme } from '../store/ui'
 import { useQueryClient } from '@tanstack/react-query'
 
@@ -37,6 +37,7 @@ export default function Layout() {
   const { pathname } = useLocation()
   // Settings stays reachable while suspended: it is where the user switches to another organization.
   const suspended = gateCode === 'org_suspended' && !user?.impersonatedBy && !pathname.startsWith('/settings')
+  const planRequired = gateCode === 'plan_required' && !user?.impersonatedBy && !pathname.startsWith('/settings')
   useEffect(() => useGate.getState().clear(), [user?.organizationId])
   const showAdmin = !!user?.isSuperAdmin && !user.impersonatedBy
   const nav = showAdmin ? [...NAV, { to: '/admin', label: 'Admin', icon: Crown, end: false }] : NAV
@@ -115,7 +116,9 @@ export default function Layout() {
         </header>
         <PlatformBanners />
         <main className="min-h-0 flex-1 overflow-auto p-5">
-          {suspended ? <SuspendedNotice onSwitch={() => navigate('/settings?tab=organization')} onLogout={() => void logout()} /> : <Outlet />}
+          {suspended ? <SuspendedNotice onSwitch={() => navigate('/settings?tab=organization')} onLogout={() => void logout()} />
+            : planRequired ? <PlanRequiredNotice onPlans={() => navigate('/settings?tab=billing')} onSwitch={() => navigate('/settings?tab=organization')} onLogout={() => void logout()} />
+            : <Outlet />}
         </main>
       </div>
     </div>

@@ -31,7 +31,7 @@ public static class SuperAdminSeeder
                 log.LogWarning("SuperAdmin:Email is set but the account does not exist and SuperAdmin:Password is missing or shorter than {Min} characters. Not created.", Limits.MinPasswordLength);
                 return;
             }
-            var org = new Organization { Name = o.PlatformOrganizationName, IsPlatform = true };
+            var org = new Organization { Name = o.PlatformOrganizationName, IsPlatform = true, Plan = PlanTier.Internal };
             user = new User
             {
                 Email = email,

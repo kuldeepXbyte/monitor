@@ -250,7 +250,7 @@ function CustomersTab() {
         <Card className="overflow-x-auto p-0">
           {!list.data?.items.length ? <EmptyState title="Nothing matches" hint="Try another search or filter." /> : view === 'orgs' ? (
             <table className="w-full">
-              <thead><tr><th className={th}>Organization</th><th className={th}>Owner</th><th className={th}>Members</th><th className={th}>Apps</th><th className={th}>Last data</th><th className={th}>Status</th></tr></thead>
+              <thead><tr><th className={th}>Organization</th><th className={th}>Owner</th><th className={th}>Members</th><th className={th}>Apps</th><th className={th}>Plan</th><th className={th}>Last data</th><th className={th}>Status</th></tr></thead>
               <tbody>
                 {orgs.data!.items.map((o) => (
                   <tr key={o.id} className="cursor-pointer border-t border-line hover:bg-panel2" onClick={() => setOrg(o.id)}>
@@ -258,6 +258,7 @@ function CustomersTab() {
                     <td className={td}>{o.ownerEmail ?? '—'}</td>
                     <td className={td}>{o.members}</td>
                     <td className={td}>{o.applications}</td>
+                    <td className={td}><PlanBadge org={o} /></td>
                     <td className={td}>{o.lastIngestAt ? timeAgo(o.lastIngestAt) : 'never'}</td>
                     <td className={td}>{o.suspendedAt ? <Badge tone="red">suspended</Badge> : <Badge tone="green">active</Badge>}</td>
                   </tr>
@@ -328,6 +329,7 @@ function OrgDialog({ id, onClose, onOpenUser }: { id: string; onClose: () => voi
             <Stat label="Spans (24 h)" value={n(d.usage24h.spans)} />
             <Stat label="Metrics (24 h)" value={n(d.usage24h.metricPoints)} />
           </div>
+          {!d.organization.isPlatform && <PlanForm orgId={id} org={d.organization} onSaved={refresh} />}
           <LimitsForm orgId={id} limits={d.limits} usage={{ members: d.organization.members, apps: d.organization.applications }} onSaved={refresh} />
           <section>
             <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Members ({d.members.length})</h3>
@@ -369,6 +371,52 @@ function OrgDialog({ id, onClose, onOpenUser }: { id: string; onClose: () => voi
           onConfirm={async (reason) => { await api.post(`/admin/organizations/${id}/suspend`, { reason }); toast.success('Organization suspended'); refresh() }} />
       )}
     </Modal>
+  )
+}
+
+const PLAN_OPTIONS = ['Trial', 'Starter', 'Team', 'Business'] as const
+
+function PlanBadge({ org }: { org: AdminOrg }) {
+  if (org.plan === 'Internal') return <Badge tone="purple">internal</Badge>
+  const expired = org.planEndsAt !== null && new Date(org.planEndsAt) <= new Date()
+  return <Badge tone={expired ? 'red' : org.plan === 'Trial' ? 'amber' : 'green'}>{org.plan}{expired ? ' · ended' : ''}</Badge>
+}
+
+/** Assign a plan after a sale, extend a trial, or end access. Empty days = no end date (paid plans only). */
+function PlanForm({ orgId, org, onSaved }: { orgId: string; org: AdminOrg; onSaved: () => void }) {
+  const [plan, setPlan] = useState<(typeof PLAN_OPTIONS)[number]>(org.plan === 'Internal' ? 'Starter' : org.plan)
+  const [days, setDays] = useState('30')
+  const [note, setNote] = useState('')
+  const save = useMutation({
+    mutationFn: async (end: boolean) =>
+      api.put(`/admin/organizations/${orgId}/plan`, end
+        ? { plan, endsAt: new Date().toISOString(), note: note || undefined }
+        : { plan, days: days.trim() === '' ? undefined : Number(days), note: note || undefined }),
+    onSuccess: () => { toast.success('Plan saved'); onSaved() },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <section>
+      <h3 className="mb-1 flex items-center gap-2 text-[11px] font-medium uppercase tracking-wide text-muted">Plan <PlanBadge org={org} />
+        {org.planEndsAt && <span className="normal-case">ends {new Date(org.planEndsAt).toLocaleString()}</span>}</h3>
+      <div className="grid grid-cols-3 gap-2">
+        <label className="text-[13px]">
+          <span className="mb-1 block text-muted">Plan</span>
+          <select className={selectClass + ' w-full'} value={plan} onChange={(e) => setPlan(e.target.value as typeof plan)}>
+            {PLAN_OPTIONS.map((p) => <option key={p}>{p}</option>)}
+          </select>
+        </label>
+        <Field label="Runs for (days from now)" type="number" min={1} value={days} onChange={(e) => setDays(e.target.value)} />
+        <Field label="Note (invoice / order no.)" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+      </div>
+      <div className="mt-1 flex items-center justify-between text-[12px] text-muted">
+        <span>Empty days = no end date (paid plans). “End access now” locks the organization immediately; its data is kept.</span>
+        <span className="flex gap-2">
+          <Button variant="danger" loading={save.isPending} onClick={() => save.mutate(true)}>End access now</Button>
+          <Button variant="primary" loading={save.isPending} onClick={() => save.mutate(false)}>Save plan</Button>
+        </span>
+      </div>
+    </section>
   )
 }
 
