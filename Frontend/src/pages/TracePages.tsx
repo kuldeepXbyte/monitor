@@ -130,7 +130,7 @@ export function TracesPage() {
         ) : !data?.items.length ? (
           <EmptyState
             title="No traces found"
-            hint="Point an OpenTelemetry exporter at this server with your API key: endpoint = your NexGuard URL, header X-API-Key, protocol http/protobuf. See the Integration tab of an application."
+            hint="Point an OpenTelemetry exporter at this server with your API key: endpoint = your dSecure URL, header X-API-Key, protocol http/protobuf. See the Integration tab of an application."
           />
         ) : (
           <>

@@ -14,7 +14,7 @@ function Shell({ title, subtitle, children, footer }: { title: string; subtitle:
       <div className="w-full max-w-sm">
         <div className="mb-6 flex items-center gap-2">
           <div className="grid h-7 w-7 place-items-center rounded bg-accent text-xs font-bold text-accent-fg">N</div>
-          <span className="text-base font-semibold tracking-tight">NexGuard</span>
+          <span className="text-base font-semibold tracking-tight">dSecure</span>
         </div>
         <div className="rounded-lg border border-line bg-panel p-6">
           <h1 className="text-base font-semibold">{title}</h1>
@@ -72,7 +72,7 @@ export function LoginPage() {
       subtitle="Welcome back. Sign in to your workspace."
       footer={
         <>
-          New to NexGuard?{' '}
+          New to dSecure?{' '}
           <Link to="/register" className="text-accent hover:underline">
             Create an account
           </Link>
@@ -519,7 +519,7 @@ export function AcceptInvitePage() {
     <Shell title={title} subtitle={subtitle} footer={null}>
       {preview.accountExists ? (
         <div className="space-y-3">
-          <p className="text-xs text-muted">{preview.email} already has a NexGuard account. Sign in with it to accept.</p>
+          <p className="text-xs text-muted">{preview.email} already has a dSecure account. Sign in with it to accept.</p>
           {loginLink}
         </div>
       ) : (

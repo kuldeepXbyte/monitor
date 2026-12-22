@@ -114,7 +114,7 @@ export function ApplicationsPage() {
 
   return (
     <>
-      <PageHeader title="Applications" subtitle="Services that send telemetry to NexGuard" actions={newButton} />
+      <PageHeader title="Applications" subtitle="Services that send telemetry to dSecure" actions={newButton} />
       <Card>
         {isLoading ? (
           <div className="space-y-2 p-4">
@@ -312,12 +312,12 @@ function IntegrationPanel() {
   -H "X-API-Key: <YOUR_API_KEY>" \\
   -d '{"logs":[{"level":"error","message":"Payment failed","service":"orders","host":"web-1"}]}'`
   const csharp = `using var http = new HttpClient { BaseAddress = new Uri("${origin}") };
-http.DefaultRequestHeaders.Add("X-API-Key", Environment.GetEnvironmentVariable("NEXGUARD_API_KEY"));
+http.DefaultRequestHeaders.Add("X-API-Key", Environment.GetEnvironmentVariable("DSECURE_API_KEY"));
 
 await http.PostAsJsonAsync("/api/ingest/logs", new {
     logs = new[] { new { level = "info", message = "Hello from my service", service = "orders" } }
 });`
-  const otel = `# Standard OpenTelemetry environment variables - no NexGuard SDK needed
+  const otel = `# Standard OpenTelemetry environment variables - no dSecure SDK needed
 OTEL_EXPORTER_OTLP_ENDPOINT=${origin}
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS=X-API-Key=<YOUR_API_KEY>
@@ -344,7 +344,7 @@ OTEL_SERVICE_NAME=my-service`
         </div>
       ))}
       <p className="text-xs text-muted">
-        Use <code className="font-mono">http/protobuf</code> (gRPC and OTLP/JSON are not supported). When running NexGuard directly with <code className="font-mono">dotnet run</code>, point the endpoint at the API port instead of this page’s address.
+        Use <code className="font-mono">http/protobuf</code> (gRPC and OTLP/JSON are not supported). When running dSecure directly with <code className="font-mono">dotnet run</code>, point the endpoint at the API port instead of this page’s address.
       </p>
     </Card>
   )

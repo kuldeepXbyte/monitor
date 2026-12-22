@@ -1,4 +1,4 @@
-// Shapes returned by /api/infra/* (camelCase JSON). Mirrors Backend/NexGuard.API/Infra/InfraContracts.cs and Domain/Infra.cs.
+// Shapes returned by /api/infra/* (camelCase JSON). Mirrors Backend/dSecure.API/Infra/InfraContracts.cs and Domain/Infra.cs.
 
 export type HostStatus = 'up' | 'down'
 export type ClusterStatus = 'up' | 'stale'

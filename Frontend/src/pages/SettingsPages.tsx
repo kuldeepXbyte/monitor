@@ -213,7 +213,7 @@ function EnableMfaModal({ onClose }: { onClose: () => void }) {
             onClick={() => {
               const a = document.createElement('a')
               a.href = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }))
-              a.download = 'nexguard-recovery-codes.txt'
+              a.download = 'dsecure-recovery-codes.txt'
               a.click()
               URL.revokeObjectURL(a.href)
             }}

@@ -5,15 +5,15 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: nexguard
-      POSTGRES_USER: nexguard
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nexguard_dev_password}
+      POSTGRES_DB: dsecure
+      POSTGRES_USER: dsecure
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dsecure_dev_password}
     ports:
       - "127.0.0.1:5433:5432"   # host port 5433 (5432 is often reserved on Windows); localhost only
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nexguard -d nexguard"]
+      test: ["CMD-SHELL", "pg_isready -U dsecure -d dsecure"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -22,11 +22,11 @@ services:
     profiles: ["full"]
     build:
       context: .
-      dockerfile: Backend/NexGuard.API/Dockerfile
+      dockerfile: Backend/dSecure.API/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=nexguard;Username=nexguard;Password=${POSTGRES_PASSWORD:-nexguard_dev_password};GSS Encryption Mode=Disable
+      ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=dsecure;Username=dsecure;Password=${POSTGRES_PASSWORD:-dsecure_dev_password};GSS Encryption Mode=Disable
       Jwt__Key: ${JWT_KEY:?Set JWT_KEY in .env (at least 32 random characters)}
       Auth__SecureCookies: ${SECURE_COOKIES:-false}   # set true when served over HTTPS
       Database__MigrateOnStartup: "true"
@@ -40,7 +40,7 @@ services:
       Email__Smtp__Username: ${SMTP_USERNAME:-}
       Email__Smtp__Password: ${SMTP_PASSWORD:-}
       Email__Smtp__FromAddress: ${SMTP_FROM_ADDRESS:-}
-      Email__Smtp__FromName: ${SMTP_FROM_NAME:-NexGuard}
+      Email__Smtp__FromName: ${SMTP_FROM_NAME:-dSecure}
       Billing__TrialDays: ${BILLING_TRIAL_DAYS:-14}
       Billing__ContactUrl: ${BILLING_CONTACT_URL:-}
       SuperAdmin__Email: ${SUPERADMIN_EMAIL:-}

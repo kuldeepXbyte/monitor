@@ -41,6 +41,26 @@ html, body, #root { height: 100%; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); font-size: 13px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+/* Keep wide operational data usable on narrow screens instead of widening the page. */
+main { min-width: 0; }
+main table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+main table thead,
+main table tbody {
+  width: 100%;
+}
+
+@media (max-width: 639px) {
+  input, select, textarea { font-size: 16px; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  .dashboard-shell { transform: none; }
+}
+
 .hero-grid {
   background-image:
     linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),

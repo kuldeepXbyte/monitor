@@ -27,7 +27,7 @@ const FEATURES: { label: string; key: keyof PlanLimits; unit?: string }[] = [
   { label: 'Log retention', key: 'logRetentionDays', unit: ' days' },
 ]
 
-/** The organization's plan, what it uses against that plan, and the plans on offer. Plans are assigned by NexGuard staff after purchase. */
+/** The organization's plan, what it uses against that plan, and the plans on offer. Plans are assigned by dSecure staff after purchase. */
 export function BillingTab() {
   const q = useQuery({ queryKey: ['billing'], queryFn: async () => (await api.get<Billing>('/billing')).data })
   if (q.isLoading) return <Skeleton className="h-48 w-full" />

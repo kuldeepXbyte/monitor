@@ -1,4 +1,4 @@
-# NexGuard
+# dSecure
 
 Observability platform. Implemented so far: **Chunk 1** (accounts, organizations, applications, API keys, log ingestion + explorer)
 **Chunk 2** (OpenTelemetry/OTLP ingestion of logs, metrics and traces; trace explorer with waterfall; metrics explorer; **APM** page: services, requests, slow transactions, errors, database, external services, service map and code insights, all derived from the traces/logs you already send)
@@ -6,10 +6,10 @@ and **Chunk 3** (alert rules, notification channels, incidents).
 
 | Part | Tech |
 |---|---|
-| `Backend/NexGuard.API` | ASP.NET Core (.NET 10), EF Core, JWT + refresh-token rotation, API-key auth |
-| `Backend/NexGuard.Domain` / `Infrastructure` | Entities, `ILogStore` abstraction, PostgreSQL implementation, migrations |
+| `Backend/dSecure.API` | ASP.NET Core (.NET 10), EF Core, JWT + refresh-token rotation, API-key auth |
+| `Backend/dSecure.Domain` / `Infrastructure` | Entities, `ILogStore` abstraction, PostgreSQL implementation, migrations |
 | `Frontend/` | React + TypeScript + Vite + Tailwind, TanStack Query, Zustand, React Hook Form + Zod |
-| `Tests/NexGuard.IntegrationTests` | API tests against a real PostgreSQL |
+| `Tests/dSecure.IntegrationTests` | API tests against a real PostgreSQL |
 
 ## Prerequisites
 .NET 10 SDK, Node 20+, a local PostgreSQL 16+ (Docker Desktop only for the optional full stack).
@@ -21,7 +21,7 @@ and **Chunk 3** (alert rules, notification channels, incidents).
 #    (the API reads .env in Development; .env is git-ignored). Any reachable PostgreSQL 16+ works.
 
 # 2. API  -> http://localhost:5157   (applies migrations on start in Development)
-dotnet run --project Backend/NexGuard.API --launch-profile http
+dotnet run --project Backend/dSecure.API --launch-profile http
 
 # 3. Web  -> http://localhost:3000   (proxies /api to the API)
 cd Frontend && npm install && npm run dev
@@ -46,11 +46,11 @@ docker compose --profile full up --build
 ```
 When serving over HTTPS set `SECURE_COOKIES=true`.
 
-## Running NexGuard as a paid service (SaaS)
+## Running dSecure as a paid service (SaaS)
 You host the server; customers get an account, a plan and the **agent download**, never the source code.
 - **Keep the repository private.** Build the API and web images in your own CI from it and deploy them from a private registry (or `docker compose --profile full up --build` on your server). Customers only ever reach the running site.
-- **Plans.** Every new sign-up gets a free trial (`Billing__TrialDays`, default 14). When a trial or paid period ends, the organization is locked (HTTP 402 `plan_required`, API keys refused) until a plan is assigned; its data is kept. A plan sets limits (members, applications, hosts, log retention); they live in `Backend/NexGuard.API/Billing/PlanCatalog.cs`. After a sale, a super admin opens **Admin → Customers → the organization → Plan** and assigns Starter / Team / Business for N days (or no end date). `Billing__ContactUrl` is where the customer's **Settings → Plan & billing** page sends them to buy. There is no online payment yet (see Agent.md §7).
-- **The host agent is a download.** Run `./scripts/publish-agent.ps1 -Version 1.0.0 -Image <your-registry>/nexguard-agent:1.0.0` after each agent release. It writes self-contained Linux/Windows builds, the Kubernetes manifest and checksums to `dist/agent`, which the web container serves at `/downloads/`; the Infrastructure → Setup page links to those files. For the Kubernetes collector also `docker build -f Agent/NexGuard.Agent/Dockerfile -t <your-registry>/nexguard-agent:1.0.0 .` and push it (use `imagePullSecrets` if the registry is private).
+- **Plans.** Every new sign-up gets a free trial (`Billing__TrialDays`, default 14). When a trial or paid period ends, the organization is locked (HTTP 402 `plan_required`, API keys refused) until a plan is assigned; its data is kept. A plan sets limits (members, applications, hosts, log retention); they live in `Backend/dSecure.API/Billing/PlanCatalog.cs`. After a sale, a super admin opens **Admin → Customers → the organization → Plan** and assigns Starter / Team / Business for N days (or no end date). `Billing__ContactUrl` is where the customer's **Settings → Plan & billing** page sends them to buy. There is no online payment yet (see Agent.md §7).
+- **The host agent is a download.** Run `./scripts/publish-agent.ps1 -Version 1.0.0 -Image <your-registry>/dsecure-agent:1.0.0` after each agent release. It writes self-contained Linux/Windows builds, the Kubernetes manifest and checksums to `dist/agent`, which the web container serves at `/downloads/`; the Infrastructure → Setup page links to those files. For the Kubernetes collector also `docker build -f Agent/dSecure.Agent/Dockerfile -t <your-registry>/dsecure-agent:1.0.0 .` and push it (use `imagePullSecrets` if the registry is private).
 - **What is and is not protected.** The browser receives a minified bundle without source maps; the server runs only in your infrastructure. The agent binary is .NET and can be decompiled by anyone who downloads it, so keep nothing secret in it (it has none: it only holds the customer's own API key).
 
 ## Email (SMTP) and account verification
@@ -69,7 +69,7 @@ outbox table and is sent by a background worker, so **you can run without SMTP n
 | `Auth__RequireEmailVerification` | `true` by default; `false` = accounts are active immediately (local dev only) |
 
 In Docker set the `SMTP_*` and `APP_PUBLIC_URL` values in `.env`. For `dotnet run`, put the `SMTP_*` values in the git-ignored `.env` (loaded in Development), or use environment variables or
-`dotnet user-secrets set "Email:Smtp:Password" "â€¦" --project Backend/NexGuard.API`; never commit credentials.
+`dotnet user-secrets set "Email:Smtp:Password" "â€¦" --project Backend/dSecure.API`; never commit credentials.
 In Development with no SMTP the API log prints the verification link so you can finish sign-up by hand.
 
 ## Accounts, teams and security
@@ -80,7 +80,7 @@ In Development with no SMTP the API log prints the verification link so you can 
 - Emails (verification, reset, invitations) all link to `App__PublicUrl`, which is now always required.
 
 ## Platform administration (super admin)
-A **super admin** is the operator of the whole NexGuard installation (not a customer). There is exactly one, set in configuration: put `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` in `.env` (Development) or `SuperAdmin__Email` / `SuperAdmin__Password` in the environment. On start the API creates that verified account (and a private "NexGuard Platform" organization it signs in to) if it does not exist; the password is used only for that first creation and never changed afterwards. Changing `SuperAdmin__Email` moves the role to another account and removes it from the old one. Leave it empty to run with no operator.
+A **super admin** is the operator of the whole dSecure installation (not a customer). There is exactly one, set in configuration: put `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` in `.env` (Development) or `SuperAdmin__Email` / `SuperAdmin__Password` in the environment. On start the API creates that verified account (and a private "dSecure Platform" organization it signs in to) if it does not exist; the password is used only for that first creation and never changed afterwards. Changing `SuperAdmin__Email` moves the role to another account and removes it from the old one. Leave it empty to run with no operator.
 - **Portal:** sign in normally; an **Admin** item appears in the sidebar (`/admin`): overview and growth charts, customers (organizations and users: suspend/reactivate, disable/enable, verify email, sign out everywhere, per-organization limits), usage and storage per organization, system health / background jobs / queues, maintenance mode, announcements (a banner for every customer) and the platform audit log.
 - **View as a customer:** "View as this user" opens a **read-only** support session (30 min, `SuperAdmin__ImpersonationMinutes`) after you write a reason. It is recorded in the platform audit log **and** in the customer's own audit log.
 - **MFA:** the admin API requires the super admin to have two-factor authentication enabled (`SuperAdmin__RequireMfa`, default true; false in Development). Turn it on under Settings → Security.
@@ -94,7 +94,7 @@ dotnet test                       # 33 integration tests; creates/drops a throwa
 cd Frontend && npm test                # 9 component/unit tests
 ```
 
-## Send traces / metrics / logs with OpenTelemetry (no NexGuard SDK needed)
+## Send traces / metrics / logs with OpenTelemetry (no dSecure SDK needed)
 Any OpenTelemetry SDK or Collector works with standard settings:
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:5157      # or http://localhost:8088 (Docker/nginx)
@@ -106,17 +106,17 @@ Then open **Traces**, **Metrics** and **APM** in the UI. APM needs no extra setu
 Note: counters arrive as cumulative totals, so the Metrics page defaults them to *Max* per bucket; rate/delta calculation is not implemented yet.
 
 ## Infrastructure monitoring
-Install the **NexGuard agent** on each server to see CPU, memory, disks, network, processes, services, uptime and Docker containers under **Infrastructure** in the UI (the *Setup* tab there has copy-paste commands).
+Install the **dSecure agent** on each server to see CPU, memory, disks, network, processes, services, uptime and Docker containers under **Infrastructure** in the UI (the *Setup* tab there has copy-paste commands).
 ```bash
-# no source code or .NET SDK needed: download the prebuilt agent from your NexGuard site (Windows: nexguard-agent-win-x64.zip)
-sudo mkdir -p /opt/nexguard-agent && curl -fsSL https://your-nexguard/downloads/nexguard-agent-linux-x64.tar.gz | sudo tar -xz -C /opt/nexguard-agent
-sudo chmod +x /opt/nexguard-agent/NexGuard.Agent
-Agent__ServerUrl=https://your-nexguard Agent__ApiKey=<YOUR_API_KEY> /opt/nexguard-agent/NexGuard.Agent
+# no source code or .NET SDK needed: download the prebuilt agent from your dSecure site (Windows: dsecure-agent-win-x64.zip)
+sudo mkdir -p /opt/dsecure-agent && curl -fsSL https://your-dsecure/downloads/dsecure-agent-linux-x64.tar.gz | sudo tar -xz -C /opt/dsecure-agent
+sudo chmod +x /opt/dsecure-agent/dSecure.Agent
+Agent__ServerUrl=https://your-dsecure Agent__ApiKey=<YOUR_API_KEY> /opt/dsecure-agent/dSecure.Agent
 ```
-(Operators: the downloads are produced by `scripts/publish-agent.ps1`, see *Running NexGuard as a paid service*.)
-- The API key is any application's key (Applications → API keys); the host is filed under that application. Windows and Linux are supported (macOS is not). Run it as a systemd unit or a Windows service (`sc.exe create NexGuardAgent binPath= "C:\NexGuard\NexGuard.Agent.exe" start= auto`).
+(Operators: the downloads are produced by `scripts/publish-agent.ps1`, see *Running dSecure as a paid service*.)
+- The API key is any application's key (Applications → API keys); the host is filed under that application. Windows and Linux are supported (macOS is not). Run it as a systemd unit or a Windows service (`sc.exe create dSecureAgent binPath= "C:\dSecure\dSecure.Agent.exe" start= auto`).
 - Optional settings (env vars or `appsettings.json`): `Agent__IntervalSeconds` (30), `Agent__Services__0=nginx` (service state), `Agent__Checks__0__Name=db` + `Agent__Checks__0__Target=db.internal:5432` (TCP, or an `https://` URL for HTTP). Docker is used automatically when its socket/pipe is reachable (`Agent__Docker__Enabled=false` to skip).
-- **Kubernetes:** download `https://your-nexguard/downloads/kubernetes.yaml`, edit the key/URL and `kubectl apply -f` it; one read-only collector pod reports nodes, pods and workloads (usage needs metrics-server).
+- **Kubernetes:** download `https://your-dsecure/downloads/kubernetes.yaml`, edit the key/URL and `kubectl apply -f` it; one read-only collector pod reports nodes, pods and workloads (usage needs metrics-server).
 - A host that stays silent for three reporting intervals (min. 90 s) is shown **down**. Alert rules can use *Host metric* (cpu, memory, swap, disk, load) and *Hosts not reporting*. Readings are kept 30 days (`Retention__InfraSampleDays`).
 
 ## Alerts and incidents
@@ -147,7 +147,7 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `Billing__TrialDays` / `Billing__ContactUrl` | Free-trial length for new sign-ups (0-90) / where "Contact sales" on the Billing page points (`https://` or `mailto:`) | `14` / empty |
 | `SuperAdmin__Email` / `SuperAdmin__Password` | Platform operator account, created on start if missing (dev: `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` in `.env`) | empty |
 | `SuperAdmin__RequireMfa` / `ImpersonationMinutes` | Admin API needs MFA / support-session lifetime | `true` (false in Development) / `30` |
-| `NEXGUARD_TEST_PG` | Admin connection string for tests | dev Postgres |
+| `DSECURE_TEST_PG` | Admin connection string for tests | dev Postgres |
 
 ## API (Chunk 1)
 | Method & path | Auth | Notes |
@@ -175,7 +175,7 @@ To try it against a local receiver, run the API with `Alerts__AllowPrivateWebhoo
 | `GET /api/admin/organizations` · `…/{id}`, `POST …/{id}/suspend` · `unsuspend`, `PUT …/{id}/limits` | super admin | customer organizations; suspend needs a reason; limits = max members/apps + log-retention ceiling |
 | `GET /api/admin/users` · `…/{id}`, `POST …/{id}/disable` · `enable` · `revoke-sessions` · `impersonate`, `PUT …/{id}/verification` | super admin | customer accounts; disable and impersonate need a reason |
 | `PUT /api/admin/maintenance`, `GET/POST /api/admin/announcements`, `DELETE …/{id}` | super admin | maintenance mode; announcements |
-| `POST /api/ingest/infra` · `POST /api/ingest/kubernetes` | API key | host / cluster reports from the NexGuard agent |
+| `POST /api/ingest/infra` · `POST /api/ingest/kubernetes` | API key | host / cluster reports from the dSecure agent |
 | `GET /api/infra/overview` · `hosts` · `hosts/{id}` · `hosts/{id}/series` · `containers` · `services` · `kubernetes/clusters[/{id}]` | JWT | infrastructure views (`applicationId` filter); `DELETE /api/infra/hosts/{id}` and `…/kubernetes/clusters/{id}` need Developer+ |
 | `GET /health` | â€“ | |
 

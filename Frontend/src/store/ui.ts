@@ -26,7 +26,7 @@ export const useUi = create<UiState>()(
       },
       toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
     }),
-    { name: 'nexguard-theme' },
+    { name: 'dsecure-theme' },
   ),
 )
 

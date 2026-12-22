@@ -32,9 +32,9 @@ const day = (iso: string) => new Date(iso).toLocaleDateString([], { month: 'shor
 
 const TABS = [
   { to: '/admin', label: 'Overview', end: true },
-  { to: '/admin/customers', label: 'Customers', end: false },
-  { to: '/admin/usage', label: 'Usage & storage', end: false },
-  { to: '/admin/system', label: 'System', end: false },
+  { to: '/admin/customers', label: 'Customers & users', end: false },
+  { to: '/admin/usage', label: 'Subscriptions & usage', end: false },
+  { to: '/admin/system', label: 'System health', end: false },
   { to: '/admin/announcements', label: 'Announcements', end: false },
   { to: '/admin/audit', label: 'Audit log', end: false },
 ]
@@ -128,6 +128,36 @@ function ReasonDialog({ title, intro, confirmLabel, minLength = 5, danger, onClo
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant={danger ? 'danger' : 'primary'} disabled={!ok} loading={m.isPending} onClick={() => m.mutate()}>{confirmLabel}</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+function PasswordDialog({ email, onClose, onConfirm }: { email: string; onClose: () => void; onConfirm: (password: string, reason: string) => Promise<unknown> }) {
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [reason, setReason] = useState('')
+  const m = useMutation({
+    mutationFn: () => onConfirm(password, reason.trim()),
+    onSuccess: onClose,
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const ok = password.length >= 8 && password === confirm && reason.trim().length >= 5
+  return (
+    <Modal title="Reset password" onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-[13px] text-muted">Set a new password for <b>{email}</b>. The user will be signed out everywhere.</p>
+        <Field label="New password" type="password" value={password} minLength={8} maxLength={128} onChange={(e) => setPassword(e.target.value)} />
+        <Field label="Confirm password" type="password" value={confirm} maxLength={128} onChange={(e) => setConfirm(e.target.value)} />
+        <label className="block text-[13px]">
+          <span className="mb-1 block text-muted">Reason (recorded in the audit log, min. 5 characters)</span>
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} className="w-full rounded-md border border-line bg-panel p-2 text-[13px]" />
+        </label>
+        {confirm && password !== confirm && <div className="text-[12px] text-red-500">Passwords do not match.</div>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="danger" disabled={!ok} loading={m.isPending} onClick={() => m.mutate()}>Reset password</Button>
         </div>
       </div>
     </Modal>
@@ -452,7 +482,7 @@ function UserDialog({ id, onClose, onOpenOrg }: { id: string; onClose: () => voi
   const qc = useQueryClient()
   const navigate = useNavigate()
   const q = useQuery({ queryKey: ['admin-user', id], queryFn: async () => (await api.get<AdminUserDetail>(`/admin/users/${id}`)).data })
-  const [dialog, setDialog] = useState<'disable' | 'impersonate' | null>(null)
+  const [dialog, setDialog] = useState<'disable' | 'impersonate' | 'password' | null>(null)
   const [orgId, setOrgId] = useState('')
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['admin-user', id] }); void qc.invalidateQueries({ queryKey: ['admin-users'] }) }
   const act = useMutation({
@@ -494,6 +524,7 @@ function UserDialog({ id, onClose, onOpenOrg }: { id: string; onClose: () => voi
                 {u.emailVerifiedAt ? 'Mark email unverified' : 'Mark email verified'}
               </Button>
               <Button onClick={() => act.mutate(() => api.post(`/admin/users/${id}/revoke-sessions`))}>Sign out everywhere</Button>
+              <Button onClick={() => setDialog('password')}>Reset password…</Button>
               {!u.disabledAt && d.memberships.length > 0 && <Button variant="primary" onClick={() => setDialog('impersonate')}>View as this user…</Button>}
             </div>
           )}
@@ -523,6 +554,14 @@ function UserDialog({ id, onClose, onOpenOrg }: { id: string; onClose: () => voi
         <ReasonDialog title="Disable account" danger confirmLabel="Disable" onClose={() => setDialog(null)}
           intro="The user is signed out everywhere and cannot sign in until you enable the account again. Their data and organizations are not touched."
           onConfirm={async (reason) => { await api.post(`/admin/users/${id}/disable`, { reason }); toast.success('Account disabled'); refresh() }} />
+      )}
+      {dialog === 'password' && u && (
+        <PasswordDialog email={u.email} onClose={() => setDialog(null)}
+          onConfirm={async (password, reason) => {
+            await api.put(`/admin/users/${id}/password`, { newPassword: password, reason })
+            toast.success('Password reset')
+            refresh()
+          }} />
       )}
       {dialog === 'impersonate' && d && (
         <ReasonDialog title="View as this user" confirmLabel="Start support session" minLength={10} onClose={() => setDialog(null)}

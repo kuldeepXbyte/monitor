@@ -1,18 +1,18 @@
-# NexGuard cluster collector: one pod that reads nodes, pods and workloads through the Kubernetes API (read-only) and reports them.
-#   1. Build and push the image (see Agent/NexGuard.Agent/Dockerfile) and set `image:` below.
+# dSecure cluster collector: one pod that reads nodes, pods and workloads through the Kubernetes API (read-only) and reports them.
+#   1. Build and push the image (see Agent/dSecure.Agent/Dockerfile) and set `image:` below.
 #   2. Replace the ServerUrl and put an application API key into the Secret (never commit a real key).
 #   3. kubectl apply -f Agent/deploy/kubernetes.yaml
 # Usage numbers (CPU / memory of nodes and pods) need metrics-server; without it they are left out.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: nexguard
+  name: dsecure
 ---
 apiVersion: v1
 kind: Secret
 metadata:
-  name: nexguard-agent
-  namespace: nexguard
+  name: dsecure-agent
+  namespace: dsecure
 type: Opaque
 stringData:
   api-key: "<YOUR_API_KEY>"
@@ -20,13 +20,13 @@ stringData:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: nexguard-agent
-  namespace: nexguard
+  name: dsecure-agent
+  namespace: dsecure
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: nexguard-agent
+  name: dsecure-agent
 rules:
   - apiGroups: [""]
     resources: ["nodes", "pods"]
@@ -41,38 +41,38 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: nexguard-agent
+  name: dsecure-agent
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: nexguard-agent
+  name: dsecure-agent
 subjects:
   - kind: ServiceAccount
-    name: nexguard-agent
-    namespace: nexguard
+    name: dsecure-agent
+    namespace: dsecure
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nexguard-agent
-  namespace: nexguard
+  name: dsecure-agent
+  namespace: dsecure
 spec:
   replicas: 1
   selector:
-    matchLabels: { app: nexguard-agent }
+    matchLabels: { app: dsecure-agent }
   template:
     metadata:
-      labels: { app: nexguard-agent }
+      labels: { app: dsecure-agent }
     spec:
-      serviceAccountName: nexguard-agent
+      serviceAccountName: dsecure-agent
       securityContext: { runAsNonRoot: true, runAsUser: 1654 }
       containers:
         - name: agent
-          image: your-registry/nexguard-agent:1.0.0
+          image: your-registry/dsecure-agent:1.0.0
           env:
-            - { name: Agent__ServerUrl, value: "https://nexguard.example.com" }
+            - { name: Agent__ServerUrl, value: "https://dsecure.example.com" }
             - name: Agent__ApiKey
-              valueFrom: { secretKeyRef: { name: nexguard-agent, key: api-key } }
+              valueFrom: { secretKeyRef: { name: dsecure-agent, key: api-key } }
             - { name: Agent__Kubernetes__Enabled, value: "true" }
             - { name: Agent__Kubernetes__ClusterName, value: "production" }
             - { name: Agent__HostMetrics__Enabled, value: "false" }   # this pod collects the cluster, not a server

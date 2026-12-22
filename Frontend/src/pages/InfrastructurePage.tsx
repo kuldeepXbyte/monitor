@@ -20,7 +20,7 @@ const TABS = [
   { to: '/infrastructure/setup', label: 'Setup', end: false },
 ]
 
-/** Infrastructure monitoring: servers, containers, services and Kubernetes reported by the NexGuard host agent. */
+/** Infrastructure monitoring: servers, containers, services and Kubernetes reported by the dSecure host agent. */
 export default function InfrastructurePage() {
   const apps = useApplications()
   const [params, setParams] = useSearchParams()
@@ -31,7 +31,7 @@ export default function InfrastructurePage() {
     <div className="space-y-4">
       <PageHeader
         title="Infrastructure"
-        subtitle="Servers, containers, services and Kubernetes clusters reported by the NexGuard host agent."
+        subtitle="Servers, containers, services and Kubernetes clusters reported by the dSecure host agent."
         actions={
           <select
             aria-label="Application"
@@ -115,7 +115,7 @@ function Dashboard() {
       <Card>
         <EmptyState
           title="No infrastructure reporting yet"
-          hint="Install the NexGuard host agent on a server (or in a Kubernetes cluster) and it will show up here within a minute."
+          hint="Install the dSecure host agent on a server (or in a Kubernetes cluster) and it will show up here within a minute."
           action={<Link to={`/infrastructure/setup${search}`}><Button variant="primary">How to install the agent</Button></Link>}
         />
       </Card>

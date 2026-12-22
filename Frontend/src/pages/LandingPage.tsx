@@ -62,11 +62,11 @@ export default function LandingPage() {
     <div className="landing-page min-h-full overflow-hidden bg-[#090b10] text-white">
       <header className="relative z-30 border-b border-white/[0.07]">
         <div className="mx-auto flex h-[72px] max-w-[1180px] items-center justify-between px-5 lg:px-8">
-          <Link to="/" className="flex items-center gap-2.5" aria-label="NexGuard home">
+          <Link to="/" className="flex items-center gap-2.5" aria-label="dSecure home">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#6c63ff] shadow-[0_0_24px_rgba(108,99,255,.28)]">
               <ShieldCheck className="h-[18px] w-[18px]" />
             </span>
-            <span className="text-[17px] font-semibold tracking-[-0.02em]">NexGuard</span>
+            <span className="text-[17px] font-semibold tracking-[-0.02em]">dSecure</span>
           </Link>
 
           <nav className="hidden items-center gap-7 md:flex" aria-label="Primary navigation">
@@ -142,7 +142,7 @@ export default function LandingPage() {
               </span>
             </h1>
             <p className="mx-auto mt-6 max-w-[650px] text-[16px] leading-7 text-white/55 sm:text-[18px]">
-              NexGuard brings logs, traces, metrics, and alerts into one focused workspace—so teams can investigate issues with less noise and more context.
+              dSecure brings logs, traces, metrics, and alerts into one focused workspace—so teams can investigate issues with less noise and more context.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Link
@@ -156,7 +156,7 @@ export default function LandingPage() {
                 to="/login"
                 className="inline-flex h-12 w-full items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] px-5 text-[14px] font-semibold text-white/85 transition hover:border-white/20 hover:bg-white/[0.07] sm:w-auto"
               >
-                Sign in to NexGuard
+                Sign in to dSecure
               </Link>
             </div>
 
@@ -320,7 +320,7 @@ export default function LandingPage() {
                   to={status === 'authenticated' ? '/overview' : '/register'}
                   className="mt-7 inline-flex h-11 items-center gap-2 rounded-lg bg-white px-5 text-[13px] font-semibold text-[#10131a] transition hover:bg-[#eeeefe]"
                 >
-                  {status === 'authenticated' ? 'Open NexGuard' : 'Start with NexGuard'} <ArrowRight className="h-4 w-4" />
+                  {status === 'authenticated' ? 'Open dSecure' : 'Start with dSecure'} <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
             </div>
@@ -332,7 +332,7 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-[1180px] flex-col gap-5 px-5 py-7 sm:flex-row sm:items-center sm:justify-between lg:px-8">
           <div className="flex items-center gap-2">
             <span className="grid h-6 w-6 place-items-center rounded-md bg-[#6c63ff]"><ShieldCheck className="h-3.5 w-3.5" /></span>
-            <span className="text-sm font-semibold">NexGuard</span>
+            <span className="text-sm font-semibold">dSecure</span>
           </div>
           <p className="text-[11px] text-white/35">Operational visibility for modern teams.</p>
         </div>

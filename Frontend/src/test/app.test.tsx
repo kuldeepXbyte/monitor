@@ -68,7 +68,7 @@ describe('LandingPage', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('heading', { name: /See the whole system/i })).toBeInTheDocument()
-    expect(screen.getAllByRole('link', { name: /Create your workspace|Start with NexGuard|Start free/i }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: /Create your workspace|Start with dSecure|Start free/i }).length).toBeGreaterThan(0)
   })
 
   it('switches the landing page between light and dark themes', async () => {

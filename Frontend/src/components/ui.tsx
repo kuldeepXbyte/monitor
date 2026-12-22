@@ -132,7 +132,7 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
         aria-modal="true"
         aria-label={title}
         onMouseDown={(e) => e.stopPropagation()}
-        className={clsx('max-h-[90vh] w-full overflow-y-auto rounded-lg border border-line bg-panel p-5 shadow-xl', wide ? 'max-w-xl' : 'max-w-md')}
+        className={clsx('max-h-[92vh] w-full overflow-y-auto rounded-lg border border-line bg-panel p-3 shadow-xl sm:p-5', wide ? 'max-w-xl' : 'max-w-md')}
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-semibold">{title}</h2>

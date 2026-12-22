@@ -1,4 +1,4 @@
-# NexGuard
+# dSecure
 
 Read and follow @Agent.md. It is the working guide and the living registry of this app.
 

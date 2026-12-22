@@ -50,7 +50,7 @@ api.interceptors.response.use(
     const body = error.response?.data as { code?: string; title?: string } | undefined
     if (error.response?.status === 403 && body?.code === 'org_suspended') useGate.getState().set('org_suspended', body.title ?? 'This organization has been suspended.')
     if (error.response?.status === 402 && body?.code === 'plan_required') useGate.getState().set('plan_required', body.title ?? 'This organization has no active plan.')
-    if (error.response?.status === 503 && body?.code === 'maintenance') useGate.getState().set('maintenance', body.title ?? 'NexGuard is undergoing maintenance.')
+    if (error.response?.status === 503 && body?.code === 'maintenance') useGate.getState().set('maintenance', body.title ?? 'dSecure is undergoing maintenance.')
     if (error.response?.status === 401 && cfg && useAuth.getState().user?.impersonatedBy) {
       // A support session has no refresh token. When it ends, go back to the admin's own session (the cookie is still theirs).
       await exitImpersonation()
