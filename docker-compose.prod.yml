@@ -1,0 +1,50 @@
+# Production overrides for a VPS. See DEPLOY.md.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile full up -d --build
+# Only Caddy is reachable from outside (80/443); it obtains and renews the HTTPS certificate itself.
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+
+  api:
+    restart: unless-stopped
+    environment:
+      Alerts__PublicUrl: ${APP_PUBLIC_URL:?Set APP_PUBLIC_URL in .env}
+
+  web:
+    restart: unless-stopped
+    ports: !reset []
+    volumes:
+      - agent-downloads:/usr/share/nginx/downloads:ro
+      - ./deploy/nginx-realip.conf:/etc/nginx/conf.d/00-realip.conf:ro
+    depends_on:
+      agent-downloads:
+        condition: service_completed_successfully
+
+  # Builds the host agent packages on the server and copies them where the web container serves /downloads/, then exits.
+  agent-downloads:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: Agent/dSecure.Agent/Downloads.Dockerfile
+    volumes:
+      - agent-downloads:/out
+
+  caddy:
+    profiles: ["full"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?Set SITE_ADDRESS in .env, e.g. monitor.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - web
+
+volumes:
+  agent-downloads:
+  caddy-data:

@@ -71,7 +71,7 @@ export function AlertsPage() {
   return (
     <div>
       <PageHeader title="Alerts" subtitle="Get notified when logs, metrics or traces cross a threshold. Rules are evaluated periodically (every 30 seconds by default)." />
-      <div className="mb-4 flex gap-1 border-b border-line" role="tablist">
+      <div className="mb-4 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-line" role="tablist">
         {tabs.map((t) => (
           <button
             key={t.key}

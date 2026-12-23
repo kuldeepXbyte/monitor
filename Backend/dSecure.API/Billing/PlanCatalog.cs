@@ -62,4 +62,5 @@ public sealed class BillingOptions
     public string? ContactUrl { get; set; }
 
     public DateTime TrialEnd(DateTime nowUtc) => nowUtc.AddDays(Math.Clamp(TrialDays, 0, 90));
+    public DateTime TrialEnd(DateTime nowUtc, int? days) => nowUtc.AddDays(days is { } d ? Math.Clamp(d, 1, 90) : Math.Clamp(TrialDays, 0, 90));
 }

@@ -69,13 +69,13 @@ export default function Layout() {
   }
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-dvh">
       {mobileMenuOpen && (
         <>
           <button className="fixed inset-0 z-40 bg-black/50 md:hidden" aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)} />
           <aside className="fixed inset-y-0 left-0 z-50 flex w-[280px] max-w-[85vw] flex-col border-r border-line bg-panel shadow-xl md:hidden">
             <div className="flex h-12 items-center justify-between border-b border-line px-3.5">
-              <div className="flex items-center gap-2"><div className="grid h-6 w-6 place-items-center rounded bg-accent text-[11px] font-bold text-accent-fg">N</div><span className="font-semibold tracking-tight">dSecure</span></div>
+              <div className="flex items-center gap-2"><div className="grid h-6 w-6 place-items-center rounded bg-accent text-[11px] font-bold text-accent-fg">d</div><span className="font-semibold tracking-tight">dSecure</span></div>
               <button className="grid h-8 w-8 place-items-center rounded-md text-muted hover:bg-panel2" aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)}><X className="h-4 w-4" /></button>
             </div>
             <nav className="flex-1 space-y-1 overflow-y-auto p-2" aria-label="Main mobile">
@@ -90,7 +90,7 @@ export default function Layout() {
       )}
       <aside className={clsx('hidden shrink-0 flex-col border-r border-line bg-panel transition-[width] md:flex', sidebarCollapsed ? 'w-14' : 'w-52')}>
         <div className="flex h-12 items-center gap-2 border-b border-line px-3.5">
-          <div className="grid h-6 w-6 shrink-0 place-items-center rounded bg-accent text-[11px] font-bold text-accent-fg">N</div>
+          <div className="grid h-6 w-6 shrink-0 place-items-center rounded bg-accent text-[11px] font-bold text-accent-fg">d</div>
           {!sidebarCollapsed && <span className="font-semibold tracking-tight">dSecure</span>}
         </div>
         <nav className="flex-1 space-y-0.5 p-2" aria-label="Main">

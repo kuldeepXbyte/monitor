@@ -1,0 +1,4 @@
+# A domain name here gets an HTTPS certificate automatically.
+{$SITE_ADDRESS} {
+	reverse_proxy web:80
+}

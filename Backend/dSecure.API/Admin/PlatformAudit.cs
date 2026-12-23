@@ -14,6 +14,12 @@ public static class PlatformActions
     public const string OrgUnsuspended = "org.unsuspended";
     public const string OrgLimitsChanged = "org.limits_changed";
     public const string OrgPlanChanged = "org.plan_changed";
+    public const string OrgCreated = "org.created";
+    public const string OrgEdited = "org.edited";
+    public const string OrgDeleted = "org.deleted";
+    public const string UserCreated = "user.created";
+    public const string UserEdited = "user.edited";
+    public const string UserDeleted = "user.deleted";
     public const string UserDisabled = "user.disabled";
     public const string UserEnabled = "user.enabled";
     public const string UserVerificationChanged = "user.verification_changed";

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
+import { Building2, Search, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Link, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
+import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Modal, PageHeader, Skeleton, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
 import type {
@@ -30,15 +31,6 @@ const duration = (s: number) => {
 }
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' })
 
-const TABS = [
-  { to: '/admin', label: 'Overview', end: true },
-  { to: '/admin/customers', label: 'Customers & users', end: false },
-  { to: '/admin/usage', label: 'Subscriptions & usage', end: false },
-  { to: '/admin/system', label: 'System health', end: false },
-  { to: '/admin/announcements', label: 'Announcements', end: false },
-  { to: '/admin/audit', label: 'Audit log', end: false },
-]
-
 /** The platform operator's console. Only rendered for super admins; the API enforces the same rule on every call. */
 export default function AdminPages() {
   const user = useAuth((s) => s.user)
@@ -64,29 +56,25 @@ export default function AdminPages() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Platform admin" subtitle="Customers, usage, health and platform-wide controls. Every change here is written to the audit log." />
-      <nav className="flex flex-wrap gap-1 border-b border-line" aria-label="Admin sections">
-        {TABS.map((t) => (
-          <NavLink
-            key={t.to}
-            to={t.to}
-            end={t.end}
-            className={({ isActive }) => clsx('-mb-px border-b-2 px-3 py-2 text-[13px]', isActive ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}
-          >
-            {t.label}
-          </NavLink>
-        ))}
-      </nav>
       <Routes>
-        <Route index element={<OverviewTab />} />
-        <Route path="customers" element={<CustomersTab />} />
-        <Route path="usage" element={<UsageTab />} />
-        <Route path="system" element={<SystemTab />} />
-        <Route path="announcements" element={<AnnouncementsTab />} />
-        <Route path="audit" element={<AuditTab />} />
+        <Route index element={<AdminPage title="Platform admin overview" subtitle="Platform-wide status, growth and ingestion."><OverviewTab /></AdminPage>} />
+        <Route path="customers" element={<AdminPage title="Customers & users" subtitle="Create and manage organizations and customer accounts."><CustomersTab /></AdminPage>} />
+        <Route path="usage" element={<AdminPage title="Subscriptions & usage" subtitle="Plans, storage and platform usage."><UsageTab /></AdminPage>} />
+        <Route path="system" element={<AdminPage title="System health" subtitle="Service health, workers, queues and maintenance controls."><SystemTab /></AdminPage>} />
+        <Route path="announcements" element={<AdminPage title="Announcements" subtitle="Publish platform notices for customer organizations."><AnnouncementsTab /></AdminPage>} />
+        <Route path="audit" element={<AdminPage title="Audit log" subtitle="Review platform-wide administrative activity."><AuditTab /></AdminPage>} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>
     </div>
+  )
+}
+
+function AdminPage({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+  return (
+    <>
+      <PageHeader title={title} subtitle={subtitle} />
+      {children}
+    </>
   )
 }
 
@@ -164,6 +152,21 @@ function PasswordDialog({ email, onClose, onConfirm }: { email: string; onClose:
   )
 }
 
+function EditUserDialog({ user, onClose, onSaved }: { user: AdminUser; onClose: () => void; onSaved: (email: string, displayName: string) => Promise<unknown> }) {
+  const [email, setEmail] = useState(user.email)
+  const [displayName, setDisplayName] = useState(user.displayName)
+  const save = useMutation({ mutationFn: () => onSaved(email, displayName), onSuccess: onClose, onError: (e) => toast.error(errorMessage(e)) })
+  return (
+    <Modal title="Edit user" onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Field label="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!email.trim() || !displayName.trim()} loading={save.isPending} onClick={() => save.mutate()}>Save</Button></div>
+      </div>
+    </Modal>
+  )
+}
+
 function Pager({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage: (p: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / pageSize))
   return (
@@ -236,6 +239,84 @@ function OverviewTab() {
 
 // ---------------------------------------------------------------------------------------------- customers
 
+function CreateUserDialog({ organizations, onClose, onCreated }: {
+  organizations: AdminOrg[]
+  onClose: () => void
+  onCreated: () => void
+}) {
+  const [email, setEmail] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [organizationId, setOrganizationId] = useState('')
+  const [role, setRole] = useState('Viewer')
+  const create = useMutation({
+    mutationFn: () => api.post('/admin/users', { email, displayName, password, organizationId: organizationId || null, role }),
+    onSuccess: () => { toast.success('User created'); onCreated(); onClose() },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const ok = email.includes('@') && displayName.trim() && password.length >= 8 && password === confirm
+  return (
+    <Modal title="Add user" onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Field label="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        <Field label="Password" type="password" value={password} minLength={8} onChange={(e) => setPassword(e.target.value)} />
+        <Field label="Confirm password" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        <label className="block text-[13px]"><span className="mb-1 block text-muted">Organization (optional)</span>
+          <select value={organizationId} onChange={(e) => setOrganizationId(e.target.value)} className={selectClass + ' w-full'}>
+            <option value="">No organization</option>
+            {organizations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </label>
+        {organizationId && <label className="block text-[13px]"><span className="mb-1 block text-muted">Role</span>
+          <select value={role} onChange={(e) => setRole(e.target.value)} className={selectClass + ' w-full'}>
+            <option>Viewer</option><option>Developer</option><option>Administrator</option><option>Owner</option>
+          </select>
+        </label>}
+        {confirm && password !== confirm && <div className="text-[12px] text-red-500">Passwords do not match.</div>}
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!ok} loading={create.isPending} onClick={() => create.mutate()}>Create user</Button></div>
+      </div>
+    </Modal>
+  )
+}
+
+function CreateOrganizationDialog({ users, onClose, onCreated }: {
+  users: AdminUser[]
+  onClose: () => void
+  onCreated: () => void
+}) {
+  const [name, setName] = useState('')
+  const [ownerUserId, setOwnerUserId] = useState('')
+  const [plan, setPlan] = useState('Trial')
+  const [days, setDays] = useState('14')
+  const create = useMutation({
+    mutationFn: () => api.post('/admin/organizations', { name, ownerUserId, plan, trialDays: plan === 'Trial' ? Number(days) : null }),
+    onSuccess: () => { toast.success('Organization created'); onCreated(); onClose() },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  return (
+    <Modal title="Add organization" onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Organization name" value={name} onChange={(e) => setName(e.target.value)} />
+        <label className="block text-[13px]"><span className="mb-1 block text-muted">Owner user</span>
+          <select value={ownerUserId} onChange={(e) => setOwnerUserId(e.target.value)} className={selectClass + ' w-full'}>
+            <option value="">Select owner</option>
+            {users.map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
+          </select>
+        </label>
+        <label className="block text-[13px]"><span className="mb-1 block text-muted">Plan</span>
+          <select value={plan} onChange={(e) => setPlan(e.target.value)} className={selectClass + ' w-full'}>
+            <option>Trial</option><option>Starter</option><option>Team</option><option>Business</option>
+          </select>
+        </label>
+        {plan === 'Trial' && <Field label="Trial days" type="number" min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} />}
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!name.trim() || !ownerUserId} loading={create.isPending} onClick={() => create.mutate()}>Create organization</Button></div>
+      </div>
+    </Modal>
+  )
+}
+
 function CustomersTab() {
   const [view, setView] = useState<'orgs' | 'users'>('orgs')
   const [search, setSearch] = useState('')
@@ -243,8 +324,18 @@ function CustomersTab() {
   const [page, setPage] = useState(1)
   const [org, setOrg] = useState<string | null>(null)
   const [usr, setUsr] = useState<string | null>(null)
+  const [create, setCreate] = useState<'user' | 'organization' | null>(null)
+  const qc = useQueryClient()
 
   const params = { search: search.trim() || undefined, status: status || undefined, page, pageSize: 25 }
+  const organizationOptions = useQuery({
+    queryKey: ['admin-create-organization-options'],
+    queryFn: async () => (await api.get<Paged<AdminOrg>>('/admin/organizations', { params: { pageSize: 100 } })).data,
+  })
+  const userOptions = useQuery({
+    queryKey: ['admin-create-user-options'],
+    queryFn: async () => (await api.get<Paged<AdminUser>>('/admin/users', { params: { pageSize: 100 } })).data,
+  })
   const orgs = useQuery({
     queryKey: ['admin-orgs', params], enabled: view === 'orgs',
     queryFn: async () => (await api.get<Paged<AdminOrg>>('/admin/organizations', { params })).data,
@@ -254,32 +345,63 @@ function CustomersTab() {
     queryFn: async () => (await api.get<Paged<AdminUser>>('/admin/users', { params })).data,
   })
   const list = view === 'orgs' ? orgs : users
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['admin-orgs'] })
+    void qc.invalidateQueries({ queryKey: ['admin-users'] })
+    void qc.invalidateQueries({ queryKey: ['admin-create-organization-options'] })
+    void qc.invalidateQueries({ queryKey: ['admin-create-user-options'] })
+  }
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex rounded-md border border-line p-0.5" role="group" aria-label="Customer view">
-          {(['orgs', 'users'] as const).map((v) => (
-            <button key={v} aria-pressed={view === v} onClick={() => { setView(v); setStatus(''); setPage(1) }}
-              className={clsx('h-7 rounded px-3 text-[13px]', view === v ? 'bg-panel2 text-fg' : 'text-muted hover:text-fg')}>
-              {v === 'orgs' ? 'Organizations' : 'Users'}
-            </button>
-          ))}
-        </div>
-        <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder={view === 'orgs' ? 'Search name or owner email' : 'Search email or name'}
-          aria-label="Search" className="h-8 w-64 rounded-md border border-line bg-panel px-2 text-[13px]" />
-        <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter" className={selectClass}>
-          <option value="">All</option>
-          {view === 'orgs'
-            ? <><option value="active">Active</option><option value="suspended">Suspended</option></>
-            : <><option value="active">Active</option><option value="disabled">Disabled</option><option value="unverified">Unverified</option><option value="admin">Platform admins</option></>}
-        </select>
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Card className="flex items-center gap-3 p-4">
+          <div className="rounded-md bg-sky-500/10 p-2 text-sky-500"><Building2 className="h-5 w-5" /></div>
+          <div>
+            <div className="text-[11px] uppercase tracking-wide text-muted">Organizations</div>
+            <div className="font-mono text-xl font-semibold tabular-nums">{n(view === 'orgs' ? (list.data?.total ?? 0) : (organizationOptions.data?.total ?? 0))}</div>
+          </div>
+        </Card>
+        <Card className="flex items-center gap-3 p-4">
+          <div className="rounded-md bg-violet-500/10 p-2 text-violet-500"><Users className="h-5 w-5" /></div>
+          <div>
+            <div className="text-[11px] uppercase tracking-wide text-muted">Users</div>
+            <div className="font-mono text-xl font-semibold tabular-nums">{n(view === 'users' ? (list.data?.total ?? 0) : (userOptions.data?.total ?? 0))}</div>
+          </div>
+        </Card>
       </div>
 
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line p-3">
+          <div className="flex rounded-md border border-line p-0.5" role="group" aria-label="Customer view">
+            {(['orgs', 'users'] as const).map((v) => (
+              <button key={v} aria-pressed={view === v} onClick={() => { setView(v); setStatus(''); setPage(1) }}
+                className={clsx('h-8 rounded px-3 text-[13px]', view === v ? 'bg-panel2 text-fg shadow-sm' : 'text-muted hover:text-fg')}>
+                {v === 'orgs' ? 'Organizations' : 'Users'}
+              </button>
+            ))}
+          </div>
+          <div className="relative min-w-64 flex-1 sm:max-w-sm">
+            <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted" />
+            <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder={view === 'orgs' ? 'Search name or owner email' : 'Search email or name'}
+              aria-label="Search" className="h-8 w-full rounded-md border border-line bg-panel pl-8 pr-2 text-[13px]" />
+          </div>
+          <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Status filter" className={selectClass}>
+            <option value="">All statuses</option>
+            {view === 'orgs'
+              ? <><option value="active">Active</option><option value="suspended">Suspended</option></>
+              : <><option value="active">Active</option><option value="disabled">Disabled</option><option value="unverified">Unverified</option><option value="admin">Platform admins</option></>}
+          </select>
+          <div className="flex gap-2 sm:ml-auto">
+            <Button onClick={() => setCreate('user')}>Add user</Button>
+            <Button variant="primary" onClick={() => setCreate('organization')}>Add organization</Button>
+          </div>
+        </div>
+
       {list.isLoading ? <Loading /> : list.error ? <ErrorState message={errorMessage(list.error)} onRetry={() => void list.refetch()} /> : (
-        <Card className="overflow-x-auto p-0">
+        <div className="overflow-x-auto">
           {!list.data?.items.length ? <EmptyState title="Nothing matches" hint="Try another search or filter." /> : view === 'orgs' ? (
-            <table className="w-full">
+            <table className="w-full min-w-[900px]">
               <thead><tr><th className={th}>Organization</th><th className={th}>Owner</th><th className={th}>Members</th><th className={th}>Apps</th><th className={th}>Plan</th><th className={th}>Last data</th><th className={th}>Status</th></tr></thead>
               <tbody>
                 {orgs.data!.items.map((o) => (
@@ -296,7 +418,7 @@ function CustomersTab() {
               </tbody>
             </table>
           ) : (
-            <table className="w-full">
+            <table className="w-full min-w-[780px]">
               <thead><tr><th className={th}>User</th><th className={th}>Joined</th><th className={th}>Orgs</th><th className={th}>Last sign-in</th><th className={th}>Status</th></tr></thead>
               <tbody>
                 {users.data!.items.map((u) => (
@@ -319,18 +441,48 @@ function CustomersTab() {
             </table>
           )}
           {list.data && <Pager page={list.data.page} pageSize={list.data.pageSize} total={list.data.total} onPage={setPage} />}
-        </Card>
+        </div>
       )}
+      </Card>
       {org && <OrgDialog id={org} onClose={() => setOrg(null)} onOpenUser={(id) => { setOrg(null); setView('users'); setUsr(id) }} />}
       {usr && <UserDialog id={usr} onClose={() => setUsr(null)} onOpenOrg={(id) => { setUsr(null); setView('orgs'); setOrg(id) }} />}
+      {create === 'user' && <CreateUserDialog organizations={organizationOptions.data?.items ?? []} onClose={() => setCreate(null)} onCreated={refresh} />}
+      {create === 'organization' && <CreateOrganizationDialog users={userOptions.data?.items ?? []} onClose={() => setCreate(null)} onCreated={refresh} />}
     </div>
+  )
+}
+
+function EditOrganizationDialog({ organization, onClose, onSaved }: { organization: AdminOrg; onClose: () => void; onSaved: (name: string) => Promise<unknown> }) {
+  const [name, setName] = useState(organization.name)
+  const save = useMutation({ mutationFn: () => onSaved(name), onSuccess: onClose, onError: (e) => toast.error(errorMessage(e)) })
+  return (
+    <Modal title="Edit organization" onClose={onClose}>
+      <div className="space-y-3">
+        <Field label="Organization name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={!name.trim()} loading={save.isPending} onClick={() => save.mutate()}>Save</Button></div>
+      </div>
+    </Modal>
+  )
+}
+
+function ConfirmDeleteDialog({ title, name, onClose, onConfirm }: { title: string; name: string; onClose: () => void; onConfirm: () => Promise<unknown> }) {
+  const [confirmed, setConfirmed] = useState('')
+  const remove = useMutation({ mutationFn: onConfirm, onSuccess: onClose, onError: (e) => toast.error(errorMessage(e)) })
+  return (
+    <Modal title={title} onClose={onClose}>
+      <div className="space-y-3">
+        <p className="text-[13px] text-muted">This permanently deletes <b>{name}</b> and associated tenant data.</p>
+        <Field label={`Type "${name}" to confirm`} value={confirmed} onChange={(e) => setConfirmed(e.target.value)} />
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="danger" disabled={confirmed !== name} loading={remove.isPending} onClick={() => remove.mutate()}>{title}</Button></div>
+      </div>
+    </Modal>
   )
 }
 
 function OrgDialog({ id, onClose, onOpenUser }: { id: string; onClose: () => void; onOpenUser: (userId: string) => void }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['admin-org', id], queryFn: async () => (await api.get<AdminOrgDetail>(`/admin/organizations/${id}`)).data })
-  const [dialog, setDialog] = useState<'suspend' | null>(null)
+  const [dialog, setDialog] = useState<'suspend' | 'edit' | 'delete' | null>(null)
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['admin-org', id] }); void qc.invalidateQueries({ queryKey: ['admin-orgs'] }) }
 
   const unsuspend = useMutation({
@@ -345,9 +497,15 @@ function OrgDialog({ id, onClose, onOpenUser }: { id: string; onClose: () => voi
         <div className="space-y-4 text-[13px]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-muted">Created {day(d.organization.createdAt)} · owner {d.organization.ownerEmail ?? '—'}</div>
-            {d.organization.isPlatform ? <Badge tone="purple">platform organization</Badge> : d.organization.suspendedAt
-              ? <Button loading={unsuspend.isPending} onClick={() => unsuspend.mutate()}>Reactivate</Button>
-              : <Button variant="danger" onClick={() => setDialog('suspend')}>Suspend…</Button>}
+            {d.organization.isPlatform ? <Badge tone="purple">platform organization</Badge> : (
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => setDialog('edit')}>Edit</Button>
+                <Button variant="danger" onClick={() => setDialog('delete')}>Delete</Button>
+                {d.organization.suspendedAt
+                  ? <Button loading={unsuspend.isPending} onClick={() => unsuspend.mutate()}>Reactivate</Button>
+                  : <Button variant="danger" onClick={() => setDialog('suspend')}>Suspend…</Button>}
+              </div>
+            )}
           </div>
           {d.organization.suspendedAt && (
             <div className="rounded-md border border-red-500/30 bg-red-500/10 p-2 text-red-600 dark:text-red-400">
@@ -399,6 +557,20 @@ function OrgDialog({ id, onClose, onOpenUser }: { id: string; onClose: () => voi
         <ReasonDialog title="Suspend organization" danger confirmLabel="Suspend" onClose={() => setDialog(null)}
           intro="Every member is locked out at once and its API keys are refused until you reactivate it. No data is deleted."
           onConfirm={async (reason) => { await api.post(`/admin/organizations/${id}/suspend`, { reason }); toast.success('Organization suspended'); refresh() }} />
+      )}
+      {dialog === 'edit' && d && (
+        <EditOrganizationDialog organization={d.organization} onClose={() => setDialog(null)} onSaved={async (name) => {
+          await api.put(`/admin/organizations/${id}`, { name })
+          toast.success('Organization updated')
+          refresh()
+        }} />
+      )}
+      {dialog === 'delete' && d && (
+        <ConfirmDeleteDialog title="Delete organization" name={d.organization.name} onClose={() => setDialog(null)} onConfirm={async () => {
+          await api.delete(`/admin/organizations/${id}`)
+          toast.success('Organization deleted')
+          onClose()
+        }} />
       )}
     </Modal>
   )
@@ -482,7 +654,7 @@ function UserDialog({ id, onClose, onOpenOrg }: { id: string; onClose: () => voi
   const qc = useQueryClient()
   const navigate = useNavigate()
   const q = useQuery({ queryKey: ['admin-user', id], queryFn: async () => (await api.get<AdminUserDetail>(`/admin/users/${id}`)).data })
-  const [dialog, setDialog] = useState<'disable' | 'impersonate' | 'password' | null>(null)
+  const [dialog, setDialog] = useState<'disable' | 'impersonate' | 'password' | 'edit' | 'delete' | null>(null)
   const [orgId, setOrgId] = useState('')
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['admin-user', id] }); void qc.invalidateQueries({ queryKey: ['admin-users'] }) }
   const act = useMutation({
@@ -517,6 +689,8 @@ function UserDialog({ id, onClose, onOpenOrg }: { id: string; onClose: () => voi
             <div className="text-muted">Platform admin accounts are managed through server configuration and cannot be changed here.</div>
           ) : (
             <div className="flex flex-wrap gap-2">
+              <Button onClick={() => setDialog('edit')}>Edit</Button>
+              <Button variant="danger" onClick={() => setDialog('delete')}>Delete</Button>
               {u.disabledAt
                 ? <Button onClick={() => act.mutate(() => api.post(`/admin/users/${id}/enable`))}>Enable account</Button>
                 : <Button variant="danger" onClick={() => setDialog('disable')}>Disable account…</Button>}
@@ -562,6 +736,20 @@ function UserDialog({ id, onClose, onOpenOrg }: { id: string; onClose: () => voi
             toast.success('Password reset')
             refresh()
           }} />
+      )}
+      {dialog === 'edit' && u && (
+        <EditUserDialog user={u} onClose={() => setDialog(null)} onSaved={async (email, displayName) => {
+          await api.put(`/admin/users/${id}`, { email, displayName })
+          toast.success('User updated')
+          refresh()
+        }} />
+      )}
+      {dialog === 'delete' && u && (
+        <ConfirmDeleteDialog title="Delete user" name={u.email} onClose={() => setDialog(null)} onConfirm={async () => {
+          await api.delete(`/admin/users/${id}`)
+          toast.success('User deleted')
+          onClose()
+        }} />
       )}
       {dialog === 'impersonate' && d && (
         <ReasonDialog title="View as this user" confirmLabel="Start support session" minLength={10} onClose={() => setDialog(null)}

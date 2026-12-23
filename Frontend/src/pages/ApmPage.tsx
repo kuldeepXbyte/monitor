@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { Filter, GitBranch, RefreshCw, ScrollText, Search } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Badge, Card, EmptyState, ErrorState, PageHeader, Skeleton, selectClass, timeAgo } from '../components/ui'
+import { DataTable } from '../components/DataTable'
+import { Badge, Card, EmptyState, ErrorState, PageHeader, Skeleton, StatTile, Tabs, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
 import type {
   ApmCode, ApmDatabase, ApmEndpoint, ApmErrorGroup, ApmExternal, ApmSeries, ApmService, ApmSlowTransaction, ApmSort, ServiceMapData,
@@ -69,74 +71,7 @@ function useApm<T>(path: string, scope: Scope, extra: Record<string, string | nu
   })
 }
 
-interface Col<T> {
-  header: string
-  right?: boolean
-  width?: string
-  cell: (row: T) => ReactNode
-}
-
-function DataTable<T>({ q, cols, rowKey, empty, onRow, expand }: {
-  q: { data: T[] | undefined; isLoading: boolean; error: unknown; refetch: () => unknown }
-  cols: Col<T>[]
-  rowKey: (row: T) => string
-  empty: { title: string; hint: string }
-  onRow?: (row: T) => void
-  expand?: { isOpen: (row: T) => boolean; toggle: (row: T) => void; render: (row: T) => ReactNode }
-}) {
-  if (q.isLoading)
-    return (
-      <div className="space-y-1.5 p-3">
-        {Array.from({ length: 5 }).map((_, i) => (
-          <Skeleton key={i} className="h-8 w-full" />
-        ))}
-      </div>
-    )
-  if (q.error) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
-  if (!q.data?.length) return <EmptyState title={empty.title} hint={empty.hint} />
-  const activate = (row: T) => (expand ? expand.toggle(row) : onRow?.(row))
-  const clickable = !!(onRow ?? expand)
-  return (
-    <table className="w-full table-fixed text-left">
-      <thead className="border-b border-line text-[11px] uppercase tracking-wide text-muted">
-        <tr>
-          {cols.map((c) => (
-            <th key={c.header} style={{ width: c.width }} className={clsx('px-3 py-2 font-medium', c.right && 'text-right')}>
-              {c.header}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody className="text-xs">
-        {q.data.map((row) => (
-          <Fragment key={rowKey(row)}>
-            <tr
-              tabIndex={clickable ? 0 : undefined}
-              onClick={() => activate(row)}
-              onKeyDown={(e) => e.key === 'Enter' && activate(row)}
-              className={clsx('border-b border-line last:border-0', clickable && 'cursor-pointer hover:bg-panel2')}
-            >
-              {cols.map((c) => (
-                <td key={c.header} className={clsx('truncate px-3 py-2', c.right && 'text-right font-mono tabular-nums')}>
-                  {c.cell(row)}
-                </td>
-              ))}
-            </tr>
-            {expand?.isOpen(row) && (
-              <tr className="border-b border-line bg-panel2/50">
-                <td colSpan={cols.length} className="px-3 py-3">
-                  {expand.render(row)}
-                </td>
-              </tr>
-            )}
-          </Fragment>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-const NO_DATA_HINT = 'APM is built from the traces your applications send over OpenTelemetry (http/protobuf, X-API-Key). See the Integration tab of an application.'
+const NO_DATA_HINT = 'APM is built from the traces your applications send over OpenTelemetry (http/protobuf, X-API-Key). See the API keys tab of an application.'
 
 // ------------------------------------------------------------------ page
 export default function ApmPage() {
@@ -159,65 +94,113 @@ export default function ApmPage() {
 
   return (
     <>
-      <PageHeader title="APM" subtitle="Application performance: services, requests, errors, dependencies and code, derived from your traces and logs." />
-      <Card className="mb-3 flex flex-wrap items-center gap-2 p-2.5">
-        <select aria-label="Application" className={selectClass} value={scope.app} onChange={(e) => set({ app: e.target.value, service: '' })}>
-          <option value="">All applications</option>
-          {apps.data?.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name} ({a.environment})
-            </option>
-          ))}
-        </select>
-        <select aria-label="Service" className={`${selectClass} min-w-44`} value={scope.service} onChange={(e) => set({ service: e.target.value })}>
-          <option value="">All services</option>
-          {services.data?.map((s) => (
-            <option key={s.service} value={s.service}>
-              {s.service}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Time range" className={selectClass} value={scope.range} onChange={(e) => set({ range: e.target.value })}>
-          {APM_RANGES.map((r) => (
-            <option key={r.key} value={r.key}>
-              {r.label}
-            </option>
-          ))}
-        </select>
+      <PageHeader
+        title="Application Performance"
+        subtitle="Service health, requests, errors, dependencies and code performance from distributed telemetry."
+        actions={
+          <div className="hidden items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs text-muted sm:flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <RefreshCw className="h-3 w-3" /> Live · 30s
+          </div>
+        }
+      />
+      <Card className="mb-4 overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+          <Filter className="h-4 w-4 text-muted" />
+          <span className="text-xs font-medium">Telemetry scope</span>
+        </div>
+        <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="grid gap-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+            Application
+            <select aria-label="Application" className={`${selectClass} w-full normal-case`} value={scope.app} onChange={(e) => set({ app: e.target.value, service: '' })}>
+              <option value="">All applications</option>
+              {apps.data?.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({a.environment})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+            Service
+            <select aria-label="Service" className={`${selectClass} w-full normal-case`} value={scope.service} onChange={(e) => set({ service: e.target.value })}>
+              <option value="">All services</option>
+              {services.data?.map((s) => (
+                <option key={s.service} value={s.service}>
+                  {s.service}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+            Time range
+            <select aria-label="Time range" className={`${selectClass} w-full normal-case`} value={scope.range} onChange={(e) => set({ range: e.target.value })}>
+              {APM_RANGES.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </Card>
 
       {selected && <ServiceOverview service={selected} scope={scope} />}
+      {!scope.service && !!services.data?.length && <Summary services={services.data} onSelect={(service) => set({ service, tab: 'requests' })} />}
 
-      <div className="mb-3 flex flex-wrap gap-1 border-b border-line" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => set({ tab: t.key })}
-            className={clsx('-mb-px border-b-2 px-3 py-2 text-[13px] font-medium', tab === t.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}
-          >
-            {t.label}
-          </button>
-        ))}
+      <Tabs tabs={TABS} value={tab} onChange={(t) => set({ tab: t })} className="mb-3" />
+
+      <div className="w-full">
+        {tab === 'services' && <ServicesTab q={services} onSelect={(service) => set({ service, tab: 'requests' })} />}
+        {tab === 'map' && <MapTab scope={scope} onSelect={(service) => set({ service, tab: 'requests' })} />}
+        {tab === 'requests' && <RequestsTab scope={scope} />}
+        {tab === 'slow' && <SlowTab scope={scope} />}
+        {tab === 'errors' && <ErrorsTab scope={scope} />}
+        {tab === 'database' && <DatabaseTab scope={scope} />}
+        {tab === 'external' && <ExternalTab scope={scope} />}
+        {tab === 'code' && <CodeTab scope={scope} />}
       </div>
-
-      {tab === 'services' && <ServicesTab q={services} onSelect={(service) => set({ service, tab: 'requests' })} />}
-      {tab === 'map' && <MapTab scope={scope} onSelect={(service) => set({ service, tab: 'requests' })} />}
-      {tab === 'requests' && <RequestsTab scope={scope} />}
-      {tab === 'slow' && <SlowTab scope={scope} />}
-      {tab === 'errors' && <ErrorsTab scope={scope} />}
-      {tab === 'database' && <DatabaseTab scope={scope} />}
-      {tab === 'external' && <ExternalTab scope={scope} />}
-      {tab === 'code' && <CodeTab scope={scope} />}
     </>
+  )
+}
+
+// ------------------------------------------------------------------ all services at a glance
+const UNHEALTHY_ERROR_RATE = 0.05
+const SLOW_P95_MS = 1000
+const needsAttention = (s: ApmService) => s.errorRate >= UNHEALTHY_ERROR_RATE || s.p95Ms >= SLOW_P95_MS
+
+function Summary({ services, onSelect }: { services: ApmService[]; onSelect: (service: string) => void }) {
+  const requests = services.reduce((n, s) => n + s.requests, 0)
+  const errors = services.reduce((n, s) => n + s.errors, 0)
+  const rate = requests ? errors / requests : 0
+  const slowest = services.reduce((a, b) => (b.p95Ms > a.p95Ms ? b : a))
+  const bad = services.filter(needsAttention).sort((a, b) => b.errorRate - a.errorRate || b.p95Ms - a.p95Ms)
+  return (
+    <div className="mb-3 space-y-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile label="Requests" value={fmtNum(requests)} hint={`${services.length} service${services.length === 1 ? '' : 's'}`} />
+        <StatTile label="Error rate" value={fmtPct(rate)} tone={errorTone(rate)} hint={`${fmtNum(errors)} failed`} />
+        <StatTile label="Slowest p95" value={fmtMs(slowest.p95Ms)} tone={latencyTone(slowest.p95Ms)} hint={slowest.service} onClick={() => onSelect(slowest.service)} />
+        <StatTile label="Need attention" value={bad.length} tone={bad.length ? 'text-red-500' : 'text-emerald-500'} hint={`errors ≥ ${UNHEALTHY_ERROR_RATE * 100}% or p95 ≥ 1 s`} />
+      </div>
+      {!!bad.length && (
+        <Card className="flex flex-wrap items-center gap-2 p-2.5">
+          <span className="text-xs text-muted">Look at:</span>
+          {bad.slice(0, 6).map((s) => (
+            <button key={s.service} onClick={() => onSelect(s.service)} className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs hover:bg-red-500/20">
+              {s.service} · {fmtPct(s.errorRate)} errors · p95 {fmtMs(s.p95Ms)}
+            </button>
+          ))}
+        </Card>
+      )}
+    </div>
   )
 }
 
 // ------------------------------------------------------------------ selected service header
 function Kpi({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="min-w-24">
+    <div className="min-w-20">
       <div className="text-[11px] uppercase tracking-wide text-muted">{label}</div>
       <div className={clsx('font-mono text-lg font-semibold tabular-nums', tone)}>{value}</div>
     </div>
@@ -259,7 +242,17 @@ function ServiceOverview({ service: s, scope }: { service: ApmService; scope: Sc
   return (
     <Card className="mb-3 p-4">
       <div className="mb-3 flex flex-wrap items-end gap-x-6 gap-y-2">
-        <h2 className="mr-2 text-base font-semibold">{s.service}</h2>
+        <div className="mr-2 min-w-0">
+          <h2 className="break-all text-base font-semibold">{s.service}</h2>
+          <div className="flex gap-3 text-xs">
+            <Link className="inline-flex items-center gap-1 text-accent hover:underline" to={`/traces?service=${encodeURIComponent(s.service)}&range=${scope.range}${scope.app ? `&app=${scope.app}` : ''}`}>
+              <GitBranch className="h-3 w-3" /> Traces
+            </Link>
+            <Link className="inline-flex items-center gap-1 text-accent hover:underline" to={`/logs?service=${encodeURIComponent(s.service)}&range=${scope.range}${scope.app ? `&app=${scope.app}` : ''}`}>
+              <ScrollText className="h-3 w-3" /> Logs
+            </Link>
+          </div>
+        </div>
         <Kpi label="Throughput" value={fmtRate(s.requestsPerMinute)} />
         <Kpi label="Requests" value={fmtNum(s.requests)} />
         <Kpi label="Error rate" value={fmtPct(s.errorRate)} tone={errorTone(s.errorRate)} />
@@ -303,21 +296,35 @@ function SortSelect({ value, onChange }: { value: ApmSort; onChange: (s: ApmSort
 }
 
 function ServicesTab({ q, onSelect }: { q: ReturnType<typeof useApm<ApmService[]>>; onSelect: (service: string) => void }) {
+  const [find, setFind] = useState('')
+  const rows = q.data?.filter((s) => s.service.toLowerCase().includes(find.trim().toLowerCase()))
   return (
     <Card>
+      <Toolbar>
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-muted" aria-hidden />
+          <input
+            aria-label="Find a service"
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+            placeholder="Find a service…"
+            className="h-8 w-full rounded-md border border-line bg-panel pl-8 pr-2 text-[13px] placeholder:text-muted/60"
+          />
+        </div>
+      </Toolbar>
       <DataTable
-        q={q}
+        q={{ ...q, data: rows }}
         rowKey={(s) => s.service}
         onRow={(s) => onSelect(s.service)}
-        empty={{ title: 'No services yet', hint: NO_DATA_HINT }}
+        empty={find.trim() ? { title: 'No service matches', hint: 'Clear the search to see every service.' } : { title: 'No services yet', hint: NO_DATA_HINT }}
         cols={[
-          { header: 'Service', cell: (s) => <span className="font-medium">{s.service}</span> },
-          { header: 'Throughput', right: true, width: '8rem', cell: (s) => fmtRate(s.requestsPerMinute) },
-          { header: 'Requests', right: true, width: '7rem', cell: (s) => fmtNum(s.requests) },
-          { header: 'Error rate', right: true, width: '7rem', cell: (s) => <span className={errorTone(s.errorRate)}>{fmtPct(s.errorRate)}</span> },
-          { header: 'Avg', right: true, width: '6.5rem', cell: (s) => fmtMs(s.avgMs) },
-          { header: 'p95', right: true, width: '6.5rem', cell: (s) => <span className={latencyTone(s.p95Ms)}>{fmtMs(s.p95Ms)}</span> },
-          { header: 'p99', right: true, width: '6.5rem', cell: (s) => <span className={latencyTone(s.p99Ms)}>{fmtMs(s.p99Ms)}</span> },
+          { header: 'Service', sort: (s) => s.service, cell: (s) => <span className="font-medium">{s.service}</span> },
+          { header: 'Throughput', sort: (s) => s.requestsPerMinute, right: true, width: '8rem', cell: (s) => fmtRate(s.requestsPerMinute) },
+          { header: 'Requests', sort: (s) => s.requests, right: true, width: '7rem', cell: (s) => fmtNum(s.requests) },
+          { header: 'Error rate', sort: (s) => s.errorRate, right: true, width: '7rem', cell: (s) => <span className={errorTone(s.errorRate)}>{fmtPct(s.errorRate)}</span> },
+          { header: 'Avg', sort: (s) => s.avgMs, right: true, width: '6.5rem', cell: (s) => fmtMs(s.avgMs) },
+          { header: 'p95', sort: (s) => s.p95Ms, right: true, width: '6.5rem', cell: (s) => <span className={latencyTone(s.p95Ms)}>{fmtMs(s.p95Ms)}</span> },
+          { header: 'p99', sort: (s) => s.p99Ms, right: true, width: '6.5rem', cell: (s) => <span className={latencyTone(s.p99Ms)}>{fmtMs(s.p99Ms)}</span> },
           { header: 'Last seen', width: '6rem', cell: (s) => <span className="text-muted">{timeAgo(s.lastSeen)}</span> },
         ]}
       />
@@ -439,6 +446,9 @@ function ErrorsTab({ scope }: { scope: Scope }) {
               <div className="flex flex-wrap items-center gap-3 text-muted">
                 <span>First seen {timeAgo(e.firstSeen)}</span>
                 <span>Source: {e.source === 'trace' ? 'trace span' : 'log'}</span>
+                <Link className="text-accent hover:underline" to={`/logs?service=${encodeURIComponent(e.service)}&levels=Error,Critical&range=${scope.range}`}>
+                  Error logs of {e.service}
+                </Link>
                 {e.sampleTraceId && (
                   <Link className="text-accent hover:underline" to={`/traces/${e.sampleTraceId}`}>
                     View latest trace

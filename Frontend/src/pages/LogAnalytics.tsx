@@ -95,7 +95,7 @@ export function LogAnalytics({ filters, onPickSearch, onPickService }: {
       <div className="grid gap-3 lg:grid-cols-2">
         <Card>
           <div className="border-b border-line px-3 py-2 text-[11px] uppercase tracking-wide text-muted">Noisiest services</div>
-          <table className="w-full text-left text-xs">
+          <table data-responsive className="w-full table-fixed text-left text-xs">
             <tbody>
               {s.services.map((x) => (
                 <tr key={x.service} tabIndex={0} onClick={() => onPickService(x.service)} onKeyDown={(e) => e.key === 'Enter' && onPickService(x.service)} className="cursor-pointer border-b border-line last:border-0 hover:bg-panel2">
@@ -117,14 +117,14 @@ export function LogAnalytics({ filters, onPickSearch, onPickService }: {
           {!s.patterns.length ? (
             <p className="px-3 py-6 text-center text-xs text-muted">No warnings or errors in this range.</p>
           ) : (
-            <table className="w-full table-fixed text-left text-xs">
+            <table data-responsive className="w-full table-fixed text-left text-xs">
               <tbody>
                 {s.patterns.map((p) => (
                   <tr key={`${p.pattern}|${p.service}`} tabIndex={0} title="Search for this message" onClick={() => onPickSearch(p.sample.split('\n')[0].slice(0, 100))} onKeyDown={(e) => e.key === 'Enter' && onPickSearch(p.sample.split('\n')[0].slice(0, 100))} className="cursor-pointer border-b border-line last:border-0 hover:bg-panel2">
-                    <td className="w-20 px-3 py-2"><Badge tone={levelTone(p.level)}>{p.level}</Badge></td>
+                    <td className="w-24 px-3 py-2"><Badge tone={levelTone(p.level)}>{p.level}</Badge></td>
                     <td className="truncate px-3 py-2 font-mono" title={p.sample}>{p.pattern}<span className="font-sans text-muted"> · {p.service ?? 'unnamed'}</span></td>
                     <td className="w-16 px-3 py-2 text-right font-mono tabular-nums">{p.count.toLocaleString()}</td>
-                    <td className="w-20 px-3 py-2 text-right text-muted">{timeAgo(p.lastSeen)}</td>
+                    <td className="hidden w-20 px-3 py-2 text-right text-muted sm:table-cell">{timeAgo(p.lastSeen)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,142 +1,278 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import clsx from 'clsx'
+import { CheckCircle2, Container, Download, KeyRound, Loader2, Monitor, Network, Terminal } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Badge, Card, CopyButton } from '../components/ui'
+import { Button, Card, CopyButton, ErrorState, Field, selectClass } from '../components/ui'
+import { dockerScript, invalidEntries, isClusterName, kubernetesManifest, linuxScript, splitList, windowsInstallerFile, windowsScript, type InstallOptions } from '../lib/agentInstall'
+import { api, errorMessage } from '../lib/api'
+import type { InfraHost, KubernetesCluster } from '../lib/infraTypes'
+import { ingestUrl } from '../lib/integration'
+import type { CreatedApiKey } from '../lib/types'
+import { canWrite, useAuth } from '../store/auth'
+import { toast } from '../store/ui'
+import { useApplications } from './ApplicationPages'
 
-function Snippet({ title, code, note }: { title: string; code: string; note?: string }) {
+const PLATFORMS = [
+  { key: 'windows', label: 'Windows', hint: 'Server or PC', icon: Monitor },
+  { key: 'linux', label: 'Linux', hint: 'Ubuntu, Debian, RHEL…', icon: Terminal },
+  { key: 'docker', label: 'Docker', hint: 'Linux Docker host', icon: Container },
+  { key: 'kubernetes', label: 'Kubernetes', hint: 'Whole cluster', icon: Network },
+] as const
+type Platform = (typeof PLATFORMS)[number]['key']
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between">
-        <div className="text-[13px] font-medium">{title}</div>
+    <Card className="p-3 sm:p-4">
+      <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-accent text-xs text-accent-fg">{n}</span>
+        {title}
+      </h2>
+      {children}
+    </Card>
+  )
+}
+
+function Code({ title, code }: { title: string; code: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted">{title}</span>
         <CopyButton text={code} />
       </div>
-      <pre className="overflow-x-auto rounded-md border border-line bg-panel2 p-3 font-mono text-[12px] leading-relaxed"><code>{code}</code></pre>
-      {note && <p className="mt-1 text-[12px] text-muted">{note}</p>}
+      <pre className="max-h-64 overflow-auto rounded-md border border-line bg-bg p-3 font-mono text-xs leading-relaxed">{code}</pre>
     </div>
   )
 }
 
-/** How to install the dSecure host agent. Never shows a real key: the user creates one under Applications. */
+/** Polls until something that was not reporting when the key was made starts reporting. */
+function Waiting({ kubernetes, alreadyUp }: { kubernetes: boolean; alreadyUp: string[] }) {
+  const q = useQuery({
+    queryKey: ['setup-waiting', kubernetes],
+    refetchInterval: 5000,
+    queryFn: async () =>
+      (await api.get<(InfraHost | KubernetesCluster)[]>(kubernetes ? '/infra/kubernetes/clusters' : '/infra/hosts')).data,
+  })
+  if (q.error) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
+  const found = q.data?.filter((x) => x.status === 'up' && !alreadyUp.includes(x.id)) ?? []
+  if (!found.length)
+    return (
+      <div role="status" className="flex items-start gap-2 text-[13px]">
+        <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-accent" aria-hidden />
+        <div>
+          <p>Waiting for data… this page updates by itself.</p>
+          <p className="mt-1 text-xs text-muted">
+            Nothing after two minutes? Check that the machine can open <span className="break-all font-mono">{ingestUrl}</span>, and that your plan has room for another host.
+          </p>
+        </div>
+      </div>
+    )
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2 text-[13px]">
+      <CheckCircle2 className="h-5 w-5 text-emerald-500" aria-hidden />
+      <span className="font-medium">Connected: {found.map((x) => x.name).join(', ')}</span>
+      <Link className="text-accent hover:underline" to={kubernetes ? `/infrastructure/kubernetes/${found[0].id}` : `/infrastructure/hosts/${found[0].id}`}>
+        Open it
+      </Link>
+    </div>
+  )
+}
+
+/** Guided agent install: pick a system, create the key, run one thing. */
 export function InfraSetup() {
-  const server = window.location.origin
+  const user = useAuth((s) => s.user)
+  const apps = useApplications()
+  const qc = useQueryClient()
+  const [platform, setPlatform] = useState<Platform>('windows')
+  const [appChoice, setAppChoice] = useState('')
+  const [services, setServices] = useState('')
+  const [checks, setChecks] = useState('')
+  const [cluster, setCluster] = useState('production')
+  const [created, setCreated] = useState<{ secret: string; upHosts: string[]; upClusters: string[] } | null>(null)
 
-  const linux = `# download and unpack (no .NET SDK needed)
-sudo mkdir -p /opt/dsecure-agent
-curl -fsSL ${server}/downloads/dsecure-agent-linux-x64.tar.gz | sudo tar -xz -C /opt/dsecure-agent
-sudo chmod +x /opt/dsecure-agent/dSecure.Agent
+  const appId = appChoice || apps.data?.[0]?.id || ''
+  const kubernetes = platform === 'kubernetes'
 
-# try it in the foreground
-export Agent__ServerUrl=${server}
-export Agent__ApiKey=<YOUR_API_KEY>
-/opt/dsecure-agent/dSecure.Agent`
+  const create = useMutation({
+    mutationFn: async () => {
+      // What already reports, so the last step can tell the new machine apart.
+      const [hosts, clusters] = await Promise.all([api.get<InfraHost[]>('/infra/hosts'), api.get<KubernetesCluster[]>('/infra/kubernetes/clusters')])
+      const key = await api.post<CreatedApiKey>(`/applications/${appId}/api-keys`, { name: `agent-${platform}-${new Date().toISOString().slice(0, 16)}` })
+      const up = (list: (InfraHost | KubernetesCluster)[]) => list.filter((x) => x.status === 'up').map((x) => x.id)
+      return { secret: key.data.secret, upHosts: up(hosts.data), upClusters: up(clusters.data) }
+    },
+    onSuccess: (r) => {
+      setCreated(r)
+      void qc.invalidateQueries({ queryKey: ['api-keys', appId] })
+      void qc.invalidateQueries({ queryKey: ['applications'] })
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  })
 
-  const systemd = `# /etc/systemd/system/dsecure-agent.service
-[Unit]
-Description=dSecure host agent
-After=network-online.target
+  const serviceList = splitList(services)
+  const checkList = splitList(checks)
+  const badServices = invalidEntries(serviceList, 'service')
+  const badChecks = invalidEntries(checkList, 'check')
+  const badCluster = kubernetes && !isClusterName(cluster)
+  const ready = !badServices.length && !badChecks.length && !badCluster
 
-[Service]
-ExecStart=/opt/dsecure-agent/dSecure.Agent
-Environment=Agent__ServerUrl=${server}
-Environment=Agent__ApiKey=<YOUR_API_KEY>
-Environment=Agent__Services__0=nginx
-Restart=always
-User=dsecure
-
-[Install]
-WantedBy=multi-user.target
-
-# then:  sudo systemctl daemon-reload && sudo systemctl enable --now dsecure-agent`
-
-  const windowsConfig = `{
-  "Agent": {
-    "ServerUrl": "${server}",
-    "ApiKey": "<YOUR_API_KEY>",
-    "IntervalSeconds": 30,
-    "Services": [ "W3SVC", "MSSQLSERVER" ],
-    "Checks": [ { "Name": "db", "Target": "db.internal:5432" } ]
-  }
-}`
-  const windows = `# download and unpack to C:\\dSecure (no .NET SDK needed), in an elevated PowerShell
-Invoke-WebRequest ${server}/downloads/dsecure-agent-win-x64.zip -OutFile dsecure-agent.zip
-Expand-Archive dsecure-agent.zip -DestinationPath C:\\dSecure
-
-# put appsettings.json (below) next to dSecure.Agent.exe, then:
-sc.exe create dSecureAgent binPath= "C:\\dSecure\\dSecure.Agent.exe" start= auto
-sc.exe start dSecureAgent`
-
-  const options = `Agent__ServerUrl=${server}        # this site
-Agent__ApiKey=<YOUR_API_KEY>                # an application's API key (required)
-Agent__IntervalSeconds=30                   # seconds between reports
-Agent__HostName=web-01                      # optional, default: the machine name
-Agent__HostMetrics__Enabled=true            # false for the Kubernetes cluster collector pod
-
-# services to watch (Windows service names / systemd units)
-Agent__Services__0=nginx
-Agent__Services__1=postgresql
-
-# availability checks: tcp "host:port" or an http(s):// URL
-Agent__Checks__0__Name=db
-Agent__Checks__0__Target=db.internal:5432
-Agent__Checks__1__Name=site
-Agent__Checks__1__Target=https://example.com/health
-
-Agent__Docker__Enabled=true                 # default: automatic (used when the Docker engine is reachable)
-
-# Kubernetes (runs inside the cluster)
-Agent__Kubernetes__Enabled=true
-Agent__Kubernetes__ClusterName=prod`
-
-  const k8s = `# 1. download the manifest
-curl -fsSLO ${server}/downloads/kubernetes.yaml
-# 2. edit it: set ServerUrl (${server}), the API key (Secret) and the cluster name
-# 3. deploy the cluster collector
-kubectl apply -f kubernetes.yaml
-kubectl -n dsecure get pods`
+  const options: InstallOptions | null = created && ready
+    ? { site: window.location.origin, server: ingestUrl, apiKey: created.secret, services: serviceList, checks: checkList }
+    : null
+  const localOnly = /\/\/(localhost|127\.0\.0\.1)/.test(`${window.location.origin} ${ingestUrl}`)
 
   return (
-    <div className="space-y-4">
-      <Card className="space-y-2 p-4 text-[13px]">
-        <h2 className="text-sm font-semibold">Install the dSecure host agent</h2>
-        <p className="text-muted">
-          The agent is a small .NET program that reports CPU, memory, disks, network, processes, services, Docker containers and (in a cluster) Kubernetes state to dSecure every
-          30 seconds. It supports <Badge tone="green">Linux</Badge> and <Badge tone="green">Windows</Badge> servers; macOS is not supported.
-        </p>
-        <ol className="list-decimal space-y-1 pl-5">
-          <li>Create an API key for an application under <Link to="/applications" className="text-accent hover:underline">Applications</Link> (the key identifies which application the servers belong to). It is shown once.</li>
-          <li>Install the agent on each server (below) with that key. The host appears under <b>Hosts</b> within a minute.</li>
-          <li>Create alerts for CPU, memory, disk and silent hosts under <Link to="/alerts" className="text-accent hover:underline">Alerts</Link> (“Host metric”, “Hosts not reporting”).</li>
-        </ol>
-        <p className="text-[12px] text-muted">Replace <code>&lt;YOUR_API_KEY&gt;</code> with your key. Keep it secret; anyone with it can send data for that application.</p>
-      </Card>
+    <div className="space-y-3">
+      <Step n={1} title="What do you want to monitor?">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup" aria-label="System to monitor">
+          {PLATFORMS.map(({ key, label, hint, icon: Icon }) => (
+            <button
+              key={key}
+              role="radio"
+              aria-checked={platform === key}
+              onClick={() => setPlatform(key)}
+              className={clsx('flex items-center gap-2.5 rounded-lg border p-3 text-left', platform === key ? 'border-accent bg-accent/10' : 'border-line hover:bg-panel2')}
+            >
+              <Icon className="h-5 w-5 shrink-0 text-accent" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium">{label}</span>
+                <span className="block truncate text-[11px] text-muted">{hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
 
-      <Card className="space-y-4 p-4">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Linux</h3>
-        <Snippet title="Download and run" code={linux} />
-        <Snippet title="Run as a service (systemd)" code={systemd} />
-      </Card>
+        {kubernetes ? (
+          <Field className="mt-3 max-w-sm" label="Cluster name" value={cluster} onChange={(e) => setCluster(e.target.value)} error={badCluster ? 'Use letters, numbers, dot, dash or underscore.' : undefined} />
+        ) : (
+          <details className="mt-3">
+            <summary className="cursor-pointer text-xs text-accent">Also watch services or websites (optional)</summary>
+            <div className="mt-2 grid gap-3 md:grid-cols-2">
+              <Field
+                label="Services, separated by commas"
+                placeholder={platform === 'windows' ? 'W3SVC, MSSQLSERVER' : 'nginx, postgresql'}
+                value={services}
+                onChange={(e) => setServices(e.target.value)}
+                error={badServices.length ? `Not a service name: ${badServices.join(', ')}` : undefined}
+              />
+              <Field
+                label="Addresses to check (URL or host:port)"
+                placeholder="https://example.com, db.local:5432"
+                value={checks}
+                onChange={(e) => setChecks(e.target.value)}
+                error={badChecks.length ? `Not a URL or host:port: ${badChecks.join(', ')}` : undefined}
+              />
+            </div>
+          </details>
+        )}
+      </Step>
 
-      <Card className="space-y-4 p-4">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Windows</h3>
-        <Snippet title="Download and install as a Windows service" code={windows} />
-        <Snippet title="appsettings.json (next to dSecure.Agent.exe)" code={windowsConfig} />
-      </Card>
+      <Step n={2} title="Create the connection key">
+        {!canWrite(user) ? (
+          <p className="text-[13px] text-muted">Your role is read-only. Ask a Developer or Administrator of your organization to add the server.</p>
+        ) : apps.error ? (
+          <ErrorState message={errorMessage(apps.error)} onRetry={() => void apps.refetch()} />
+        ) : apps.data && !apps.data.length ? (
+          <p className="text-[13px]">
+            First <Link to="/applications" className="text-accent hover:underline">register an application</Link>: servers are grouped under one.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid w-full gap-1 text-xs text-muted sm:w-64">
+              Group under application
+              <select className={`${selectClass} w-full`} value={appId} onChange={(e) => { setAppChoice(e.target.value); setCreated(null) }}>
+                {apps.data?.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.environment})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button variant="primary" loading={create.isPending} disabled={!appId} onClick={() => create.mutate()}>
+              <KeyRound className="h-3.5 w-3.5" /> {created ? 'Create a new key' : 'Create key'}
+            </Button>
+            {created && (
+              <span className="flex items-center gap-1 text-xs text-emerald-500">
+                <CheckCircle2 className="h-4 w-4" aria-hidden /> Key created and filled in below
+              </span>
+            )}
+          </div>
+        )}
+      </Step>
 
-      <Card className="space-y-4 p-4">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Docker</h3>
-        <p className="text-[13px] text-muted">
-          Nothing extra to install: when the agent can read the Docker engine (<code>/var/run/docker.sock</code> on Linux, the <code>docker_engine</code> named pipe on Windows) it
-          reports every container with CPU, memory, network and restarts. Run the agent as a user that may access the socket (for example in the <code>docker</code> group).
-        </p>
-      </Card>
+      <Step n={3} title="Install">
+        {!options ? (
+          <p className="text-[13px] text-muted">{created ? 'Correct the fields marked in step 1.' : 'Create the key first. Your installer appears here, ready to run.'}</p>
+        ) : (
+          <div className="space-y-3">
+            {platform === 'windows' && (
+              <>
+                <p className="text-[13px]">Download the installer, copy it to the server and double-click it. Choose <b>Yes</b> when Windows asks for administrator rights.</p>
+                <Button variant="primary" onClick={() => download('install-dsecure-agent.cmd', windowsInstallerFile(options))}>
+                  <Download className="h-3.5 w-3.5" /> Download Windows installer
+                </Button>
+                <p className="text-xs text-muted">If Windows SmartScreen appears, choose “More info”, then “Run anyway”. Delete the file afterwards: it contains your key.</p>
+                <details>
+                  <summary className="cursor-pointer text-xs text-accent">Prefer to paste into PowerShell (run as administrator)?</summary>
+                  <div className="mt-2">
+                    <Code title="PowerShell" code={windowsScript(options)} />
+                  </div>
+                </details>
+              </>
+            )}
+            {platform === 'linux' && (
+              <>
+                <p className="text-[13px]">Copy this, paste it into the server’s terminal and press Enter. It installs a service that starts with the machine.</p>
+                <Code title="Terminal (needs sudo and systemd)" code={linuxScript(options)} />
+              </>
+            )}
+            {platform === 'docker' && (
+              <>
+                <p className="text-[13px]">Paste into a terminal on the Docker host. It builds a small agent container and starts it; your containers appear automatically.</p>
+                <Code title="Terminal" code={dockerScript(options)} />
+                <p className="text-xs text-muted">Disk figures from a container describe the container, not the host. For host disks, use the Linux option instead (it sees containers too). On Windows with Docker Desktop, use the Windows option.</p>
+              </>
+            )}
+            {platform === 'kubernetes' && (
+              <>
+                <p className="text-[13px]">
+                  Download the file, then run <code className="rounded bg-panel2 px-1 font-mono text-xs">kubectl apply -f dsecure-agent.yaml</code>
+                </p>
+                <Button variant="primary" onClick={() => download('dsecure-agent.yaml', kubernetesManifest({ ...options, cluster }))}>
+                  <Download className="h-3.5 w-3.5" /> Download Kubernetes file
+                </Button>
+                <p className="text-xs text-muted">One small read-only pod per cluster. The file contains your key. CPU and memory figures need metrics-server.</p>
+              </>
+            )}
+            {localOnly && (
+              <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
+                This dSecure address is <b>localhost</b>, so only this computer can reach it. To add other machines, open dSecure by its network or public address.
+              </p>
+            )}
+          </div>
+        )}
+      </Step>
 
-      <Card className="space-y-4 p-4">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">Kubernetes</h3>
-        <Snippet title="Deploy the cluster collector" code={k8s} note="One collector pod per cluster reads nodes, pods and workloads through the Kubernetes API with a read-only service account. Run the agent as a DaemonSet as well if you want host metrics for each node." />
-      </Card>
+      <Step n={4} title="See it connect">
+        {created ? (
+          <Waiting kubernetes={kubernetes} alreadyUp={kubernetes ? created.upClusters : created.upHosts} />
+        ) : (
+          <p className="text-[13px] text-muted">This step turns green when your server starts sending.</p>
+        )}
+      </Step>
 
-      <Card className="space-y-4 p-4">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">All settings</h3>
-        <Snippet title="Environment variables (or the Agent section of appsettings.json)" code={options} />
-      </Card>
+      <p className="text-xs text-muted">
+        Next: get notified about high CPU, full disks or silent servers under <Link to="/alerts" className="text-accent hover:underline">Alerts</Link>.
+      </p>
     </div>
   )
 }

@@ -1,11 +1,13 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { ChevronLeft, ChevronRight, Download, Radio, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Radio, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { Badge, Button, Card, CopyButton, EmptyState, ErrorState, PageHeader, Skeleton, selectClass } from '../components/ui'
+import { Link } from 'react-router-dom'
+import { DataTable } from '../components/DataTable'
+import { Badge, Button, Card, CopyButton, PageHeader, Tabs, selectClass } from '../components/ui'
 import { api, downloadFile, errorMessage } from '../lib/api'
 import { LOG_LEVELS, type LogEntry, type LogFacets, type LogSeverity, type Paged } from '../lib/types'
+import { useTextParam, useUrlParams } from '../lib/url'
 import { toast } from '../store/ui'
 import { useApplications } from './ApplicationPages'
 import { LogAnalytics } from './LogAnalytics'
@@ -64,46 +66,38 @@ export function filterParams(f: LogFilters, opts: { analytics?: boolean } = {}):
   }
 }
 
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return v
-}
-
 export default function LogsPage() {
-  const [params, setParams] = useSearchParams()
+  const [params, set] = useUrlParams()
   const apps = useApplications()
   const appId = params.get('app') ?? ''
-  const [levels, setLevels] = useState<Set<LogSeverity>>(new Set())
+  const levels = new Set(LOG_LEVELS.filter((l) => params.get('levels')?.split(',').includes(l)))
   const traceId = params.get('traceId') ?? ''
   const view: 'logs' | 'analytics' = params.get('view') === 'analytics' ? 'analytics' : 'logs'
-  const [searchInput, setSearchInput] = useState(params.get('search') ?? '')
-  const search = useDebounced(searchInput.trim(), 300)
-  const [range, setRange] = useState<string>('24h')
-  const [customFrom, setCustomFrom] = useState('')
-  const [customTo, setCustomTo] = useState('')
-  const [service, setService] = useState('')
-  const [environment, setEnvironment] = useState('')
-  const [host, setHost] = useState('')
+  const searchText = useTextParam('search')
+  const search = searchText.value
+  const range = params.get('range') === 'custom' ? 'custom' : (RANGES.find((r) => r.key === params.get('range'))?.key ?? '24h')
+  const customFrom = params.get('from') ?? ''
+  const customTo = params.get('to') ?? ''
+  const service = params.get('service') ?? ''
+  const environment = params.get('environment') ?? ''
+  const host = params.get('host') ?? ''
+  const [showFilters, setShowFilters] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [live, setLive] = useState(false)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<LogEntry | null>(null)
 
   // Any filter change returns to the first page.
-  useEffect(() => setPage(1), [appId, levels, search, range, customFrom, customTo, service, environment, host, traceId])
+  const levelsParam = [...levels].join(',')
+  useEffect(() => setPage(1), [appId, levelsParam, search, range, customFrom, customTo, service, environment, host, traceId])
 
   const appNames = useMemo(() => new Map((apps.data ?? []).map((a) => [a.id, a.name])), [apps.data])
-  const levelsParam = [...levels].join(',')
   const filters: LogFilters = { appId, levels: levelsParam, search, service, environment, host, traceId, range, customFrom, customTo }
-  const setParam = (key: string, value: string) => {
-    const next = new URLSearchParams(params)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    setParams(next, { replace: true })
+  /** How many filters are narrowing the list (the search box and time range are always visible). */
+  const active = [appId, levelsParam, service, environment, host, traceId].filter(Boolean).length
+  const clear = () => {
+    searchText.setInput('')
+    set({ app: '', levels: '', search: '', service: '', environment: '', host: '', traceId: '', range: '', from: '', to: '' })
   }
 
   const facets = useQuery({
@@ -137,13 +131,7 @@ export default function LogsPage() {
     refetchInterval: live ? 3000 : false,
   })
 
-  const toggleLevel = (l: LogSeverity) =>
-    setLevels((prev) => {
-      const next = new Set(prev)
-      if (next.has(l)) next.delete(l)
-      else next.add(l)
-      return next
-    })
+  const toggleLevel = (l: LogSeverity) => set({ levels: LOG_LEVELS.filter((x) => (x === l ? !levels.has(x) : levels.has(x))).join(',') })
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1
   const first = data && data.total > 0 ? (page - 1) * PAGE_SIZE + 1 : 0
@@ -178,50 +166,28 @@ export default function LogsPage() {
         }
       />
 
-      <div className="mb-3 flex gap-1 border-b border-line" role="tablist">
-        {(['logs', 'analytics'] as const).map((v) => (
-          <button
-            key={v}
-            role="tab"
-            aria-selected={view === v}
-            onClick={() => setParam('view', v === 'logs' ? '' : v)}
-            className={clsx('-mb-px border-b-2 px-3 py-2 text-[13px] font-medium', view === v ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}
-          >
-            {v === 'logs' ? 'Explorer' : 'Analytics'}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        tabs={[{ key: 'logs', label: 'Explorer' }, { key: 'analytics', label: 'Analytics' }] as const}
+        value={view}
+        onChange={(v) => set({ view: v === 'logs' ? '' : v })}
+        className="mb-3"
+      />
 
       <Card className="mb-3 flex flex-wrap items-center gap-2 p-2.5">
-        <div className="relative min-w-56 flex-1">
+        <div className="relative w-full min-w-0 sm:w-auto sm:min-w-56 sm:flex-1">
           <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-muted" aria-hidden />
           <input
             aria-label="Search logs"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
+            value={searchText.input}
+            onChange={(e) => searchText.setInput(e.target.value)}
             placeholder="Search message, exception or trace ID…"
             className="h-8 w-full rounded-md border border-line bg-panel pl-8 pr-2 text-[13px] placeholder:text-muted/60"
           />
         </div>
-        <select
-          aria-label="Application"
-          className={selectClass}
-          value={appId}
-          onChange={(e) => {
-            const next = new URLSearchParams(params)
-            if (e.target.value) next.set('app', e.target.value)
-            else next.delete('app')
-            setParams(next, { replace: true })
-          }}
-        >
-          <option value="">All applications</option>
-          {apps.data?.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name} ({a.environment})
-            </option>
-          ))}
-        </select>
-        <select aria-label="Time range" className={selectClass} value={range} onChange={(e) => setRange(e.target.value)}>
+        <Button className="order-last ml-auto sm:hidden" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+          <SlidersHorizontal className="h-3.5 w-3.5" /> Filters{active > 0 && ` (${active})`}
+        </Button>
+        <select aria-label="Time range" className={selectClass} value={range} onChange={(e) => set({ range: e.target.value })}>
           {RANGES.map((r) => (
             <option key={r.key} value={r.key}>
               {r.label}
@@ -231,17 +197,26 @@ export default function LogsPage() {
         </select>
         {range === 'custom' && (
           <>
-            <input type="datetime-local" aria-label="From" className={selectClass} value={customFrom} max={customTo || undefined} onChange={(e) => setCustomFrom(e.target.value)} />
-            <input type="datetime-local" aria-label="To" className={selectClass} value={customTo} min={customFrom || undefined} onChange={(e) => setCustomTo(e.target.value)} />
+            <input type="datetime-local" aria-label="From" className={selectClass} value={customFrom} max={customTo || undefined} onChange={(e) => set({ from: e.target.value })} />
+            <input type="datetime-local" aria-label="To" className={selectClass} value={customTo} min={customFrom || undefined} onChange={(e) => set({ to: e.target.value })} />
           </>
         )}
+        <div className={clsx('order-last w-full flex-wrap items-center gap-2 sm:order-none sm:flex sm:w-auto', showFilters ? 'flex' : 'hidden')}>
+        <select aria-label="Application" className={selectClass} value={appId} onChange={(e) => set({ app: e.target.value })}>
+          <option value="">All applications</option>
+          {apps.data?.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} ({a.environment})
+            </option>
+          ))}
+        </select>
         {([
-          ['Service', service, setService, facets.data?.services],
-          ['Environment', environment, setEnvironment, facets.data?.environments],
-          ['Host', host, setHost, facets.data?.hosts],
-        ] as const).map(([label, value, set, options]) =>
+          ['Service', 'service', service, facets.data?.services],
+          ['Environment', 'environment', environment, facets.data?.environments],
+          ['Host', 'host', host, facets.data?.hosts],
+        ] as const).map(([label, key, value, options]) =>
           options?.length || value ? (
-            <select key={label} aria-label={label} className={selectClass} value={value} onChange={(e) => set(e.target.value)}>
+            <select key={label} aria-label={label} className={selectClass} value={value} onChange={(e) => set({ [key]: e.target.value })}>
               <option value="">All {label.toLowerCase()}s</option>
               {value && !options?.includes(value) && <option value={value}>{value}</option>}
               {options?.map((o) => (
@@ -252,7 +227,7 @@ export default function LogsPage() {
             </select>
           ) : null,
         )}
-        <div className="flex gap-1" role="group" aria-label="Log levels">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Log levels">
           {LOG_LEVELS.map((l) => (
             <button
               key={l}
@@ -270,106 +245,90 @@ export default function LogsPage() {
         {traceId && (
           <span className="flex h-8 items-center gap-1 rounded-md border border-accent bg-accent/15 pl-2 pr-1 font-mono text-xs text-accent">
             trace {traceId.slice(0, 8)}…
-            <button aria-label="Clear trace filter" onClick={() => setParam('traceId', '')} className="rounded p-0.5 hover:bg-accent/20">
+            <button aria-label="Clear trace filter" onClick={() => set({ traceId: '' })} className="rounded p-0.5 hover:bg-accent/20">
               <X className="h-3.5 w-3.5" />
             </button>
           </span>
         )}
+        {(active > 0 || search) && (
+          <button onClick={clear} className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+            <X className="h-3 w-3" /> Clear
+          </button>
+        )}
+        </div>
       </Card>
 
       {view === 'analytics' ? (
         <LogAnalytics
           filters={filters}
           onPickSearch={(text) => {
-            setSearchInput(text)
-            setParam('view', '')
+            searchText.setInput(text)
+            set({ view: '', search: text.trim() })
           }}
           onPickService={(s) => {
-            setService(s)
-            setParam('view', '')
+            set({ service: s, view: '' })
           }}
         />
       ) : (
 
       <Card>
-        {isLoading ? (
-          <div className="space-y-1.5 p-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <Skeleton key={i} className="h-7 w-full" />
-            ))}
-          </div>
-        ) : error ? (
-          <ErrorState message={errorMessage(error)} onRetry={() => void refetch()} />
-        ) : !data?.items.length ? (
-          <EmptyState
-            title="No logs match"
-            hint={
-              searchInput || levels.size || appId || service || environment || host || traceId || range !== 'all'
-                ? 'Try widening the time range or clearing filters.'
-                : 'Logs appear here as soon as an application sends them with its API key.'
-            }
-          />
-        ) : (
-          <>
-            <table className="w-full table-fixed text-left">
-              <thead className="border-b border-line text-[11px] uppercase tracking-wide text-muted">
-                <tr>
-                  <th className="w-44 px-3 py-2 font-medium">Time</th>
-                  <th className="w-24 px-3 py-2 font-medium">Level</th>
-                  <th className="w-40 px-3 py-2 font-medium">Application</th>
-                  <th className="w-32 px-3 py-2 font-medium">Host</th>
-                  <th className="px-3 py-2 font-medium">Message</th>
-                </tr>
-              </thead>
-              <tbody className="font-mono text-xs">
-                {data.items.map((l) => (
-                  <tr
-                    key={l.id}
-                    tabIndex={0}
-                    onClick={() => setSelected(l)}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSelected(l))}
-                    className={clsx('cursor-pointer border-b border-line last:border-0 hover:bg-panel2', selected?.id === l.id && 'bg-panel2')}
-                  >
-                    <td className="whitespace-nowrap px-3 py-1.5 text-muted">{new Date(l.timestamp).toLocaleString()}</td>
-                    <td className="px-3 py-1.5">
-                      <Badge tone={levelTone(l.level)}>{l.level}</Badge>
-                    </td>
-                    <td className="truncate px-3 py-1.5 font-sans">{appNames.get(l.applicationId) ?? '—'}</td>
-                    <td className="truncate px-3 py-1.5 text-muted">{l.host ?? '—'}</td>
-                    {/* Rendered as text by React: log content can never inject markup. */}
-                    <td className="truncate px-3 py-1.5">{l.message}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="flex items-center justify-between border-t border-line px-3 py-2 text-xs text-muted">
+        <DataTable
+          q={{ data: data?.items, isLoading, error, refetch }}
+          rowKey={(l) => String(l.id)}
+          onRow={setSelected}
+          rowClass={(l) => (l.level === 'Error' || l.level === 'Critical' ? 'border-l-2 border-l-red-500' : undefined)}
+          empty={{
+            title: 'No logs match',
+            hint: search || active || range !== 'all' ? 'Try widening the time range or clearing filters.' : 'Logs appear here as soon as an application sends them with its API key.',
+          }}
+          cols={[
+            { header: 'Time', width: '13rem', cell: (l) => <span className="whitespace-nowrap font-mono text-muted">{new Date(l.timestamp).toLocaleString()}</span> },
+            { header: 'Level', width: '6.5rem', cell: (l) => <Badge tone={levelTone(l.level)}>{l.level}</Badge> },
+            { header: 'Application', width: '9rem', cell: (l) => appNames.get(l.applicationId) ?? '—' },
+            { header: 'Service', width: '8rem', cell: (l) => l.service ?? '—' },
+            { header: 'Host', width: '8rem', card: 'hide', cell: (l) => <span className="text-muted">{l.host ?? '—'}</span> },
+            // Rendered as text by React: log content can never inject markup.
+            { header: 'Message', card: 'title', cell: (l) => <span className="line-clamp-3 font-mono lg:line-clamp-1">{l.message}</span> },
+          ]}
+        />
+        {!!data?.items.length && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-xs text-muted">
+            <span>
+              {first.toLocaleString()}–{last.toLocaleString()} of {data.total.toLocaleString()}
+              {isFetching && ' · refreshing…'}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
               <span>
-                {first.toLocaleString()}–{last.toLocaleString()} of {data.total.toLocaleString()}
-                {isFetching && ' · refreshing…'}
+                Page {page} / {totalPages}
               </span>
-              <div className="flex items-center gap-1">
-                <Button variant="ghost" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span>
-                  Page {page} / {totalPages}
-                </span>
-                <Button variant="ghost" aria-label="Next page" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+              <Button variant="ghost" aria-label="Next page" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
             </div>
-          </>
+          </div>
         )}
       </Card>
       )}
 
-      {selected && <LogDrawer log={selected} appName={appNames.get(selected.applicationId)} onClose={() => setSelected(null)} />}
+      {selected && (
+        <LogDrawer
+          log={selected}
+          appName={appNames.get(selected.applicationId)}
+          onClose={() => setSelected(null)}
+          onFilter={(key, value) => {
+            set({ [key]: value, view: '' })
+            setSelected(null)
+          }}
+        />
+      )}
     </>
   )
 }
 
-function LogDrawer({ log, appName, onClose }: { log: LogEntry; appName?: string; onClose: () => void }) {
+function LogDrawer({ log, appName, onClose, onFilter }: { log: LogEntry; appName?: string; onClose: () => void; onFilter: (key: 'service' | 'host', value: string) => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     document.addEventListener('keydown', onKey)
@@ -413,12 +372,17 @@ function LogDrawer({ log, appName, onClose }: { log: LogEntry; appName?: string;
               </div>
             ))}
         </dl>
+        <div className="flex flex-wrap gap-2">
+          <CopyButton text={JSON.stringify(log, null, 2)} label="Copy as JSON" />
+          {log.service && <Button onClick={() => onFilter('service', log.service!)}>More from this service</Button>}
+          {log.host && <Button onClick={() => onFilter('host', log.host!)}>More from this host</Button>}
+        </div>
         {log.traceId && (
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
             <Link to={`/traces/${log.traceId}`} className="text-accent hover:underline">
               View trace
             </Link>
-            <Link to={`/logs?traceId=${log.traceId}`} className="text-accent hover:underline" onClick={onClose}>
+            <Link to={`/logs?traceId=${log.traceId}&range=all`} className="text-accent hover:underline" onClick={onClose}>
               All logs in this trace
             </Link>
           </div>

@@ -41,24 +41,27 @@ html, body, #root { height: 100%; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); font-size: 13px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Keep wide operational data usable on narrow screens instead of widening the page. */
+/* Plain tables (those not built with DataTable) scroll inside the page on narrow screens instead of widening it. */
 main { min-width: 0; }
-main table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-  white-space: nowrap;
-  -webkit-overflow-scrolling: touch;
-}
-main table thead,
-main table tbody {
-  width: 100%;
+@media (max-width: 1023px) {
+  main table:not([data-responsive]) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 @media (max-width: 639px) {
   input, select, textarea { font-size: 16px; }
   button, a { -webkit-tap-highlight-color: transparent; }
   .dashboard-shell { transform: none; }
+}
+
+/* Finger-sized controls on touch screens. */
+@media (pointer: coarse) {
+  main button, main select, main input:not([type='checkbox']):not([type='radio']) { min-height: 36px; }
 }
 
 .hero-grid {

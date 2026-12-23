@@ -51,6 +51,26 @@ public sealed record AdminPasswordResetRequest(
     [Required, MinLength(Limits.MinPasswordLength), MaxLength(Limits.MaxPasswordLength)] string NewPassword,
     [Required, MinLength(5), MaxLength(500)] string Reason);
 
+public sealed record AdminCreateUserRequest(
+    [Required, EmailAddress, MaxLength(254)] string Email,
+    [Required, MaxLength(120)] string DisplayName,
+    [Required, MinLength(Limits.MinPasswordLength), MaxLength(Limits.MaxPasswordLength)] string Password,
+    Guid? OrganizationId = null,
+    OrgRole Role = OrgRole.Viewer);
+
+public sealed record AdminCreateOrganizationRequest(
+    [Required, MaxLength(120)] string Name,
+    [Required] Guid OwnerUserId,
+    PlanTier Plan = PlanTier.Trial,
+    [Range(1, 3650)] int? TrialDays = null);
+
+public sealed record AdminEditUserRequest(
+    [Required, EmailAddress, MaxLength(254)] string Email,
+    [Required, MaxLength(120)] string DisplayName);
+
+public sealed record AdminEditOrganizationRequest(
+    [Required, MaxLength(120)] string Name);
+
 /// <param name="OrganizationId">Which of the user's organizations to open; omitted = their oldest membership.</param>
 public sealed record ImpersonateRequest(Guid? OrganizationId, [Required, MinLength(10), MaxLength(500)] string Reason);
 

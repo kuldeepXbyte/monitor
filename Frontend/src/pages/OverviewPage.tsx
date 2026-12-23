@@ -45,7 +45,7 @@ export default function OverviewPage() {
         <Stat label="Errors (24h)" value={(errors.data?.total ?? 0).toLocaleString()} loading={errors.isLoading} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <h2 className="text-sm font-semibold">Applications</h2>
@@ -87,10 +87,10 @@ export default function OverviewPage() {
           ) : (
             <ul>
               {errors.data?.items.map((l) => (
-                <li key={l.id} className="flex items-center gap-3 border-b border-line px-4 py-2 last:border-0">
+                <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line sm:flex-nowrap px-4 py-2 last:border-0">
                   <Badge tone={levelTone(l.level)}>{l.level}</Badge>
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">{l.message}</span>
-                  <span className="shrink-0 text-xs text-muted">{names.get(l.applicationId)} · {timeAgo(l.timestamp)}</span>
+                  <span className="w-full shrink-0 text-xs text-muted sm:w-auto">{names.get(l.applicationId)} · {timeAgo(l.timestamp)}</span>
                 </li>
               ))}
             </ul>

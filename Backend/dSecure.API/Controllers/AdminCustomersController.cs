@@ -21,7 +21,7 @@ namespace dSecure.API.Controllers;
 [Authorize(Policy = Policies.SuperAdmin)]
 public sealed class AdminCustomersController(
     AppDbContext db, IPlatformAudit audit, IAuditLog orgAudit, SessionService sessions, TokenService tokens,
-    IOptions<SuperAdminOptions> admin, IOptionsSnapshot<RetentionOptions> retention) : ControllerBase
+    IOptions<SuperAdminOptions> admin, IOptionsSnapshot<RetentionOptions> retention, IOptionsSnapshot<Billing.BillingOptions> billing) : ControllerBase
 {
     private const int MaxPageSize = 100;
 
@@ -165,6 +165,101 @@ public sealed class AdminCustomersController(
     }
 
     // ------------------------------------------------------------------ users
+    [HttpPost("users")]
+    public async Task<IActionResult> CreateUser(AdminCreateUserRequest req, CancellationToken ct)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        if (await db.Users.AnyAsync(u => u.Email == email, ct))
+            return Conflict(new ProblemDetails { Status = 409, Title = "An account with this email already exists." });
+
+        if (req.OrganizationId is { } organizationId)
+        {
+            if (!await db.Organizations.AnyAsync(o => o.Id == organizationId, ct))
+                return NotFound();
+        }
+
+        var user = new User
+        {
+            Email = email,
+            DisplayName = req.DisplayName.Trim(),
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(req.Password),
+            EmailVerifiedAt = DateTime.UtcNow,
+        };
+        db.Users.Add(user);
+        if (req.OrganizationId is { } organizationId2)
+            db.OrganizationMembers.Add(new OrganizationMember { OrganizationId = organizationId2, UserId = user.Id, Role = req.Role });
+
+        audit.Record(PlatformActions.UserCreated, "user", user.Id.ToString(), req.OrganizationId,
+            $"{user.Email}{(req.OrganizationId is null ? "" : $" added to organization {req.OrganizationId}")}");
+        await db.SaveChangesAsync(ct);
+        return Ok(new { user.Id, user.Email });
+    }
+
+    [HttpPost("organizations")]
+    public async Task<IActionResult> CreateOrganization(AdminCreateOrganizationRequest req, CancellationToken ct)
+    {
+        var owner = await db.Users.FirstOrDefaultAsync(u => u.Id == req.OwnerUserId, ct);
+        if (owner is null) return BadNotFound("Owner user");
+        var now = DateTime.UtcNow;
+        var plan = req.Plan;
+        if (plan == PlanTier.Internal) return BadRequest(new ProblemDetails { Status = 400, Title = "The Internal plan belongs to the platform organization only." });
+        DateTime? endsAt = plan == PlanTier.Trial
+            ? billing.Value.TrialEnd(now, req.TrialDays)
+            : req.TrialDays is { } days ? now.AddDays(days) : null;
+        var org = new Organization { Name = req.Name.Trim(), Plan = plan, PlanEndsAt = endsAt };
+        db.Organizations.Add(org);
+        db.OrganizationMembers.Add(new OrganizationMember { OrganizationId = org.Id, UserId = owner.Id, Role = OrgRole.Owner });
+        audit.Record(PlatformActions.OrgCreated, "organization", org.Id.ToString(), org.Id,
+            $"{org.Name}; owner={owner.Email}; plan={plan}");
+        await db.SaveChangesAsync(ct);
+        return Ok(new { org.Id, org.Name });
+    }
+
+    [HttpPut("organizations/{id:guid}")]
+    public async Task<IActionResult> EditOrganization(Guid id, AdminEditOrganizationRequest req, CancellationToken ct)
+    {
+        var org = await db.Organizations.FirstOrDefaultAsync(o => o.Id == id, ct);
+        if (org is null) return NotFound();
+        if (org.IsPlatform) return BadRequest(new ProblemDetails { Status = 400, Title = "The platform organization cannot be edited here." });
+        var oldName = org.Name;
+        org.Name = req.Name.Trim();
+        audit.Record(PlatformActions.OrgEdited, "organization", id.ToString(), id, $"{oldName} → {org.Name}");
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    [HttpDelete("organizations/{id:guid}")]
+    public async Task<IActionResult> DeleteOrganization(Guid id, CancellationToken ct)
+    {
+        var org = await db.Organizations.FirstOrDefaultAsync(o => o.Id == id, ct);
+        if (org is null) return NotFound();
+        if (org.IsPlatform) return BadRequest(new ProblemDetails { Status = 400, Title = "The platform organization cannot be deleted." });
+
+        var name = org.Name;
+        await db.AlertEvents.Where(e => e.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.Incidents.Where(i => i.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.AlertRules.Where(r => r.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.NotificationChannels.Where(c => c.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.ApiKeys.Where(k => k.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.Logs.Where(l => l.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.Spans.Where(s => s.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.MetricPoints.Where(m => m.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.InfraSamples.Where(s => s.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.InfraHosts.Where(h => h.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.KubernetesClusters.Where(k => k.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.AuditLog.Where(e => e.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.Invitations.Where(i => i.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.OrganizationMembers.Where(m => m.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.Applications.Where(a => a.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.RefreshTokens.Where(t => t.OrganizationId == id).ExecuteDeleteAsync(ct);
+        await db.Organizations.Where(o => o.Id == id).ExecuteDeleteAsync(ct);
+        audit.Record(PlatformActions.OrgDeleted, "organization", id.ToString(), id, name);
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    private IActionResult BadNotFound(string type) => NotFound(new ProblemDetails { Status = 404, Title = $"{type} not found." });
+
     [HttpGet("users")]
     public async Task<PagedResult<AdminUserDto>> Users(
         [FromQuery] string? search, [FromQuery] string? status, [FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
@@ -266,6 +361,39 @@ public sealed class AdminCustomersController(
         audit.Record(PlatformActions.UserSessionsRevoked, "user", id.ToString(), null, $"{user.Email}: {ended} sessions");
         await db.SaveChangesAsync(ct);
         return Ok(new { revoked = ended });
+    }
+
+    [HttpPut("users/{id:guid}")]
+    public async Task<IActionResult> EditUser(Guid id, AdminEditUserRequest req, CancellationToken ct)
+    {
+        var (user, error) = await FindManageableAsync(id, ct);
+        if (user is null) return error!;
+        var email = req.Email.Trim().ToLowerInvariant();
+        if (await db.Users.AnyAsync(u => u.Id != id && u.Email == email, ct))
+            return Conflict(new ProblemDetails { Status = 409, Title = "Another account already uses this email." });
+        var oldEmail = user.Email;
+        user.Email = email;
+        user.DisplayName = req.DisplayName.Trim();
+        audit.Record(PlatformActions.UserEdited, "user", id.ToString(), null, $"{oldEmail} → {email}; name={user.DisplayName}");
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    [HttpDelete("users/{id:guid}")]
+    public async Task<IActionResult> DeleteUser(Guid id, CancellationToken ct)
+    {
+        var (user, error) = await FindManageableAsync(id, ct);
+        if (user is null) return error!;
+        var email = user.Email;
+        await db.EmailVerificationTokens.Where(t => t.UserId == id).ExecuteDeleteAsync(ct);
+        await db.PasswordResetTokens.Where(t => t.UserId == id).ExecuteDeleteAsync(ct);
+        await db.MfaRecoveryCodes.Where(c => c.UserId == id).ExecuteDeleteAsync(ct);
+        await db.RefreshTokens.Where(t => t.UserId == id).ExecuteDeleteAsync(ct);
+        await db.OrganizationMembers.Where(m => m.UserId == id).ExecuteDeleteAsync(ct);
+        db.Users.Remove(user);
+        audit.Record(PlatformActions.UserDeleted, "user", id.ToString(), null, email);
+        await db.SaveChangesAsync(ct);
+        return NoContent();
     }
 
     [HttpPut("users/{id:guid}/password")]

@@ -17,7 +17,7 @@ const TABS = [
   { to: '/infrastructure/containers', label: 'Containers', end: false },
   { to: '/infrastructure/services', label: 'Services & checks', end: false },
   { to: '/infrastructure/kubernetes', label: 'Kubernetes', end: false },
-  { to: '/infrastructure/setup', label: 'Setup', end: false },
+  { to: '/infrastructure/setup', label: 'Add a server', end: false },
 ]
 
 /** Infrastructure monitoring: servers, containers, services and Kubernetes reported by the dSecure host agent. */
@@ -49,7 +49,7 @@ export default function InfrastructurePage() {
           </select>
         }
       />
-      <nav className="flex flex-wrap gap-1 border-b border-line" aria-label="Infrastructure sections">
+      <nav className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-line" aria-label="Infrastructure sections">
         {TABS.map((t) => (
           <NavLink
             key={t.to}
@@ -115,8 +115,8 @@ function Dashboard() {
       <Card>
         <EmptyState
           title="No infrastructure reporting yet"
-          hint="Install the dSecure host agent on a server (or in a Kubernetes cluster) and it will show up here within a minute."
-          action={<Link to={`/infrastructure/setup${search}`}><Button variant="primary">How to install the agent</Button></Link>}
+          hint="Add a Windows or Linux server, a Docker host or a Kubernetes cluster. It shows up here within a minute."
+          action={<Link to={`/infrastructure/setup${search}`}><Button variant="primary">Add your first server</Button></Link>}
         />
       </Card>
     )

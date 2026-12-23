@@ -50,7 +50,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" subtitle="Your account, your organization and your team" />
-      <div className="mb-4 flex gap-1 border-b border-line" role="tablist">
+      <div className="mb-4 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-line" role="tablist">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -161,7 +161,7 @@ function MfaCard() {
             Turn off
           </Button>
         ) : (
-          <Button variant="primary" onClick={() => setDialog('enable')}>
+          <Button variant="primary" className="shrink-0" onClick={() => setDialog('enable')}>
             <ShieldCheck className="h-3.5 w-3.5" /> Set up
           </Button>
         )
@@ -679,7 +679,7 @@ function TeamTab() {
               invite.mutate({ email: email.trim(), role: inviteRole }, { onSuccess: () => setEmail('') })
             }}
           >
-            <Field className="w-72" label="Email" type="email" placeholder="teammate@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Field className="w-full sm:w-72" label="Email" type="email" placeholder="teammate@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             <div>
               <label htmlFor="invite-role" className="mb-1 block text-xs font-medium text-muted">
                 Role

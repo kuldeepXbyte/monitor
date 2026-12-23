@@ -9,7 +9,7 @@
     kubernetes.yaml                   cluster collector manifest (image replaced when -Image is given)
     SHA256SUMS                        checksums of the files above
   docker-compose.yml mounts this folder into the web container, which serves it at https://<your-host>/downloads/ ;
-  the Infrastructure -> Setup page in the app links to exactly these file names.
+  the Infrastructure -> Add a server installers download exactly the .tar.gz and .zip names.
 
 .EXAMPLE
   ./scripts/publish-agent.ps1 -Version 1.0.0 -Image registry.example.com/dsecure-agent:1.0.0
