@@ -52,6 +52,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         // Verification links are built from this; the email worker stays off (tests read the outbox directly).
         builder.UseSetting("App:PublicUrl", "http://localhost:3000");
         builder.UseSetting("Email:Enabled", "false");
+        builder.UseSetting("Security:FeedsEnabled", "false"); // no downloads from tests
     }
 
     protected override void Dispose(bool disposing)

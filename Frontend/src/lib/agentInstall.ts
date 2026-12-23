@@ -4,6 +4,9 @@
  * can never become a command.
  */
 
+/** Seconds between host reports: low enough to watch live. */
+const REPORT_SECONDS = 10
+
 export interface InstallOptions {
   /** This web app: serves the agent downloads at /downloads/. */
   site: string
@@ -29,6 +32,7 @@ function env(o: InstallOptions): [string, string][] {
   return [
     ['Agent__ServerUrl', o.server],
     ['Agent__ApiKey', o.apiKey],
+    ['Agent__IntervalSeconds', String(REPORT_SECONDS)],
     ...o.services.map((s, i): [string, string] => [`Agent__Services__${i}`, s]),
     ...o.checks.flatMap((c, i): [string, string][] => [
       [`Agent__Checks__${i}__Name`, c],
@@ -58,6 +62,7 @@ Remove-Item $zip
 $settings = @{ Agent = @{
   ServerUrl = '${o.server}'
   ApiKey = '${o.apiKey}'
+  IntervalSeconds = ${REPORT_SECONDS}
   Services = ${psList(o.services)}
   Checks = @(${psList(o.checks)} | ForEach-Object { @{ Name = $_; Target = $_ } })
 } }
@@ -203,6 +208,7 @@ spec:
             - { name: Agent__ServerUrl, value: "${o.server}" }
             - { name: Agent__ApiKey, valueFrom: { secretKeyRef: { name: dsecure-agent, key: api-key } } }
             - { name: Agent__Kubernetes__Enabled, value: "true" }
+            - { name: Agent__Kubernetes__IntervalSeconds, value: "15" }
             - { name: Agent__Kubernetes__ClusterName, value: "${o.cluster}" }
             - { name: Agent__HostMetrics__Enabled, value: "false" }
             - { name: Agent__Docker__Enabled, value: "false" }

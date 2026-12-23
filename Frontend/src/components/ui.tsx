@@ -13,9 +13,9 @@ export function Button({ variant = 'secondary', loading, className, children, di
       {...rest}
       disabled={disabled || loading}
       className={clsx(
-        'inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        variant === 'primary' && 'bg-accent text-accent-fg hover:opacity-90',
-        variant === 'secondary' && 'border border-line bg-panel text-fg hover:bg-panel2',
+        'inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium transition-all active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50',
+        variant === 'primary' && 'bg-gradient-to-br from-accent to-accent2 text-accent-fg shadow-md shadow-accent/25 hover:shadow-lg hover:shadow-accent/35 hover:brightness-110',
+        variant === 'secondary' && 'border border-line bg-panel text-fg shadow-sm hover:border-accent/40 hover:bg-panel2',
         variant === 'danger' && 'border border-red-500/40 bg-red-500/10 text-red-500 hover:bg-red-500/20',
         variant === 'ghost' && 'text-muted hover:bg-panel2 hover:text-fg',
         className,
@@ -44,7 +44,7 @@ export function Field({ label, error, className, id, ...rest }: FieldProps) {
         aria-describedby={error ? `${inputId}-err` : undefined}
         {...rest}
         className={clsx(
-          'h-8 w-full rounded-md border bg-panel px-2.5 text-[13px] text-fg placeholder:text-muted/60',
+          'h-9 w-full rounded-lg border bg-panel px-3 text-[13px] text-fg placeholder:text-muted/60',
           error ? 'border-red-500' : 'border-line',
         )}
       />
@@ -57,35 +57,45 @@ export function Field({ label, error, className, id, ...rest }: FieldProps) {
   )
 }
 
-export const selectClass = 'h-8 rounded-md border border-line bg-panel px-2 text-[13px] text-fg'
+export const selectClass = 'h-9 rounded-lg border border-line bg-panel px-2.5 text-[13px] text-fg'
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={clsx('rounded-lg border border-line bg-panel', className)}>{children}</div>
+  return <div className={clsx('rounded-xl border border-line bg-panel shadow-card', className)}>{children}</div>
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
       <div className="min-w-0">
-        <h1 className="break-words text-lg font-semibold">{title}</h1>
-        {subtitle && <p className="mt-0.5 break-words text-xs text-muted">{subtitle}</p>}
+        <h1 className="break-words text-[22px] font-semibold leading-tight tracking-tight">{title}</h1>
+        {subtitle && <p className="mt-1 break-words text-[13px] text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   )
 }
 
+/** The product mark, used by the sidebar and the sign-in pages. */
+export function Logo({ compact }: { compact?: boolean }) {
+  return (
+    <span className="flex items-center gap-2.5">
+      <img src="/favicon.svg" alt="" width={32} height={32} className="h-8 w-8 shrink-0 rounded-[9px] shadow-md shadow-accent/30" />
+      {!compact && <span className="text-[15px] font-semibold tracking-tight">dSecure</span>}
+    </span>
+  )
+}
+
 /** Tab strip that scrolls sideways on narrow screens instead of wrapping or widening the page. */
 export function Tabs<K extends string>({ tabs, value, onChange, className }: { tabs: readonly { key: K; label: string }[]; value: K; onChange: (key: K) => void; className?: string }) {
   return (
-    <div className={clsx('flex overflow-x-auto border-b border-line', className)} role="tablist">
+    <div className={clsx('flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl border border-line bg-panel2/60 p-1', className)} role="tablist">
       {tabs.map((t) => (
         <button
           key={t.key}
           role="tab"
           aria-selected={value === t.key}
           onClick={() => onChange(t.key)}
-          className={clsx('shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-[13px] font-medium', value === t.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}
+          className={clsx('shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors', value === t.key ? 'bg-panel text-fg shadow-sm ring-1 ring-line' : 'text-muted hover:text-fg')}
         >
           {t.label}
         </button>
@@ -94,17 +104,20 @@ export function Tabs<K extends string>({ tabs, value, onChange, className }: { t
   )
 }
 
-export function StatTile({ label, value, tone, hint, onClick, active }: { label: string; value: ReactNode; tone?: string; hint?: string; onClick?: () => void; active?: boolean }) {
+export function StatTile({ label, value, tone, hint, onClick, active, icon }: { label: string; value: ReactNode; tone?: string; hint?: string; onClick?: () => void; active?: boolean; icon?: ReactNode }) {
   const body = (
     <>
-      <div className="text-[11px] uppercase tracking-wide text-muted">{label}</div>
-      <div className={clsx('mt-1 truncate font-mono text-lg font-semibold tabular-nums', tone)}>{value}</div>
+      <div className="flex items-center justify-between gap-2">
+        <div className="truncate text-xs font-medium text-muted">{label}</div>
+        {icon && <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent">{icon}</span>}
+      </div>
+      <div className={clsx('mt-1 truncate text-2xl font-semibold tracking-tight tabular-nums', tone)}>{value}</div>
       {hint && <div className="truncate text-[11px] text-muted">{hint}</div>}
     </>
   )
-  const box = clsx('min-w-0 rounded-lg border bg-panel p-3 text-left', active ? 'border-accent' : 'border-line')
+  const box = clsx('min-w-0 rounded-xl border bg-panel p-4 text-left shadow-card transition-colors', active ? 'border-accent ring-1 ring-accent' : 'border-line')
   return onClick ? (
-    <button type="button" aria-pressed={active} onClick={onClick} className={clsx(box, 'hover:bg-panel2')}>
+    <button type="button" aria-pressed={active} onClick={onClick} className={clsx(box, 'hover:border-accent/50')}>
       {body}
     </button>
   ) : (
@@ -119,7 +132,9 @@ export function Skeleton({ className }: { className?: string }) {
 export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
-      <Inbox className="h-8 w-8 text-muted" aria-hidden />
+      <span className="mb-1 grid h-12 w-12 place-items-center rounded-2xl bg-accent/10 text-accent">
+        <Inbox className="h-6 w-6" aria-hidden />
+      </span>
       <p className="font-medium">{title}</p>
       {hint && <p className="max-w-sm text-xs text-muted">{hint}</p>}
       {action}
@@ -142,7 +157,7 @@ export function Badge({ children, tone = 'neutral' }: { children: ReactNode; ton
   return (
     <span
       className={clsx(
-        'inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium',
+        'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
         tone === 'neutral' && 'bg-panel2 text-muted',
         tone === 'green' && 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
         tone === 'amber' && 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
@@ -163,13 +178,13 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
     return () => document.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onMouseDown={(e) => e.stopPropagation()}
-        className={clsx('max-h-[92vh] w-full overflow-y-auto rounded-lg border border-line bg-panel p-3 shadow-xl sm:p-5', wide ? 'max-w-xl' : 'max-w-md')}
+        className={clsx('max-h-[92vh] w-full overflow-y-auto rounded-2xl border border-line bg-panel p-4 shadow-2xl sm:p-6', wide ? 'max-w-xl' : 'max-w-md')}
       >
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-sm font-semibold">{title}</h2>

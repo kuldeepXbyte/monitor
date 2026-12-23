@@ -1,21 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Button, Card, ErrorState, PageHeader, Skeleton } from '../components/ui'
+import { AlertTriangle, Radio, ScrollText, Server } from 'lucide-react'
+import { Button, Card, ErrorState, PageHeader, Skeleton, StatTile } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE } from '../lib/live'
 import type { LogEntry, Paged } from '../lib/types'
 import { useAuth } from '../store/auth'
 import { HealthBadge, useApplications } from './ApplicationPages'
 import { Badge, timeAgo } from '../components/ui'
 import { levelTone } from './LogsPage'
-
-function Stat({ label, value, loading }: { label: string; value: string | number; loading: boolean }) {
-  return (
-    <Card className="p-4">
-      <div className="text-xs text-muted">{label}</div>
-      {loading ? <Skeleton className="mt-2 h-7 w-12" /> : <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>}
-    </Card>
-  )
-}
 
 export default function OverviewPage() {
   const user = useAuth((s) => s.user)
@@ -23,12 +16,12 @@ export default function OverviewPage() {
   const since = () => new Date(Date.now() - 24 * 3600_000).toISOString()
   const errors = useQuery({
     queryKey: ['overview-errors'],
-    refetchInterval: 15_000,
+    meta: LIVE,
     queryFn: async () => (await api.get<Paged<LogEntry>>('/logs', { params: { levels: 'Error,Critical', from: since(), pageSize: 8 } })).data,
   })
   const total = useQuery({
     queryKey: ['overview-total'],
-    refetchInterval: 15_000,
+    meta: LIVE,
     queryFn: async () => (await api.get<Paged<LogEntry>>('/logs', { params: { from: since(), pageSize: 1 } })).data.total,
   })
 
@@ -39,10 +32,10 @@ export default function OverviewPage() {
     <>
       <PageHeader title="Overview" subtitle={`Welcome back, ${user?.displayName}`} />
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Applications" value={list.length} loading={apps.isLoading} />
-        <Stat label="Receiving data" value={list.filter((a) => a.health === 'Healthy').length} loading={apps.isLoading} />
-        <Stat label="Logs (24h)" value={(total.data ?? 0).toLocaleString()} loading={total.isLoading} />
-        <Stat label="Errors (24h)" value={(errors.data?.total ?? 0).toLocaleString()} loading={errors.isLoading} />
+        <StatTile label="Applications" icon={<Server className="h-4 w-4" />} value={apps.data ? list.length : <Skeleton className="h-7 w-12" />} />
+        <StatTile label="Receiving data" icon={<Radio className="h-4 w-4" />} tone="text-emerald-500" value={apps.data ? list.filter((a) => a.health === 'Healthy').length : <Skeleton className="h-7 w-12" />} />
+        <StatTile label="Logs (24h)" icon={<ScrollText className="h-4 w-4" />} value={total.data?.toLocaleString() ?? (total.error ? '—' : <Skeleton className="h-7 w-16" />)} />
+        <StatTile label="Errors (24h)" icon={<AlertTriangle className="h-4 w-4" />} tone={errors.data?.total ? 'text-red-500' : undefined} value={errors.data?.total.toLocaleString() ?? (errors.error ? '—' : <Skeleton className="h-7 w-16" />)} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

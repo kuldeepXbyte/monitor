@@ -16,6 +16,8 @@ public enum AlertSignal
     HostMetric,
     /// <summary>Number of hosts that have stopped reporting for longer than the window.</summary>
     HostsDown,
+    /// <summary>Number of open security events in the window of severity <c>MetricName</c> (Low, Medium, High, Critical) or worse.</summary>
+    SecurityEvents,
 }
 
 public enum AlertComparison { GreaterThan, GreaterOrEqual, LessThan }

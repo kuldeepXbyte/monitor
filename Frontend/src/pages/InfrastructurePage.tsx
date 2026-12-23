@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { Link, Navigate, NavLink, Route, Routes, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, EmptyState, ErrorState, PageHeader, Skeleton, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE } from '../lib/live'
 import { formatBytes, pct } from '../lib/infra'
 import type { InfraContainer, InfraOverview, InfraServices, HostRef } from '../lib/infraTypes'
 import { HostDetailPage, HostsTab } from './InfraHostPages'
@@ -105,7 +106,7 @@ function Dashboard() {
   const q = useQuery({
     queryKey: ['infra-overview', app],
     queryFn: async () => (await api.get<InfraOverview>('/infra/overview', { params: { applicationId: app } })).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
   if (q.isLoading) return <Loading />
   if (q.error) return <Card><ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} /></Card>
@@ -206,7 +207,7 @@ function ContainersTab() {
   const q = useQuery({
     queryKey: ['infra-containers', app, state, text],
     queryFn: async () => (await api.get<InfraContainer[]>('/infra/containers', { params: { applicationId: app, state: state || undefined, search: text || undefined } })).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
   return (
     <div className="space-y-3">
@@ -255,7 +256,7 @@ function ServicesTab() {
   const q = useQuery({
     queryKey: ['infra-services', app],
     queryFn: async () => (await api.get<InfraServices>('/infra/services', { params: { applicationId: app } })).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
   if (q.isLoading) return <Loading />
   if (q.error) return <Card><ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} /></Card>

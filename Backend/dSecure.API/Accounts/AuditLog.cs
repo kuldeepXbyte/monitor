@@ -40,6 +40,9 @@ public static class AuditActions
     public const string AlertRuleCreated = "alertrule.created";
     public const string AlertRuleUpdated = "alertrule.updated";
     public const string AlertRuleDeleted = "alertrule.deleted";
+    public const string SecurityEventStatusChanged = "security.event_status_changed";
+    public const string ThreatIndicatorAdded = "security.indicator_added";
+    public const string ThreatIndicatorRemoved = "security.indicator_removed";
 }
 
 /// <summary>

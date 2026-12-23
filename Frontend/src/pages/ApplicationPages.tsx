@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { DataTable } from '../components/DataTable'
 import { Badge, Button, Card, CopyButton, ErrorState, Field, Modal, PageHeader, Skeleton, StatTile, Tabs, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE, LIVE_HEAVY } from '../lib/live'
 import { ENVIRONMENTS, type ApiKey, type ApmService, type Application, type CreatedApiKey, type LogStats } from '../lib/types'
 import { useUrlParams } from '../lib/url'
 import { ingestUrl, otelEnv } from '../lib/integration'
@@ -16,7 +17,7 @@ import { toast } from '../store/ui'
 import { fmtMs } from './TracePages'
 
 export const useApplications = () =>
-  useQuery({ queryKey: ['applications'], queryFn: async () => (await api.get<Application[]>('/applications')).data })
+  useQuery({ queryKey: ['applications'], meta: LIVE_HEAVY, queryFn: async () => (await api.get<Application[]>('/applications')).data })
 
 export function HealthBadge({ health }: { health: Application['health'] }) {
   if (health === 'Healthy') return <Badge tone="green">● Receiving data</Badge>
@@ -115,7 +116,7 @@ const last24h = () => {
 const useServices24h = (applicationId?: string) =>
   useQuery({
     queryKey: ['apm-services-24h', applicationId ?? 'all'],
-    refetchInterval: 60_000,
+    meta: LIVE_HEAVY,
     queryFn: async () => (await api.get<ApmService[]>('/apm/services', { params: { applicationId, ...last24h() } })).data,
   })
 
@@ -265,7 +266,7 @@ function OverviewPanel({ app, onTab }: { app: Application; onTab: (tab: 'keys') 
   const services = useServices24h(app.id)
   const logs = useQuery({
     queryKey: ['app-log-stats', app.id],
-    refetchInterval: 60_000,
+    meta: LIVE_HEAVY,
     queryFn: async () => (await api.get<LogStats>('/logs/stats', { params: { applicationId: app.id, ...last24h() } })).data,
   })
   const traffic = trafficByApp(services.data ?? []).get(app.id) ?? { requests: 0, errors: 0 }
@@ -395,6 +396,7 @@ function KeysPanel({ appId, writable }: { appId: string; writable: boolean }) {
   const [generating, setGenerating] = useState(false)
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['api-keys', appId],
+    meta: LIVE_HEAVY,
     queryFn: async () => (await api.get<ApiKey[]>(`/applications/${appId}/api-keys`)).data,
   })
   const revoke = useMutation({
@@ -546,6 +548,7 @@ export function ApplicationDetailPage() {
   const navigate = useNavigate()
   const { data: app, isLoading, error, refetch } = useQuery({
     queryKey: ['applications', id],
+    meta: LIVE,
     queryFn: async () => (await api.get<Application>(`/applications/${id}`)).data,
   })
   const archive = useMutation({

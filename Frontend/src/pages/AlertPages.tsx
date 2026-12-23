@@ -4,6 +4,7 @@ import { Bell, Plus, Send, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Modal, PageHeader, Skeleton, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE } from '../lib/live'
 import {
   AGGREGATIONS,
   ALERT_SEVERITIES,
@@ -43,6 +44,8 @@ export function describeRule(r: AlertRuleInput): string {
             ? `${r.aggregation} host ${r.metricName}`
             : r.signal === 'HostsDown'
               ? 'Hosts not reporting'
+              : r.signal === 'SecurityEvents'
+                ? `Security events (${r.metricName}+)`
               : `${r.aggregation} request latency (ms)`
   const cmp = COMPARISONS.find((c) => c.value === r.comparison)?.label ?? r.comparison
   return `${what} ${cmp} ${num(r.threshold)} in ${r.windowMinutes} min`
@@ -54,7 +57,7 @@ const toInput = (r: AlertRule): AlertRuleInput => ({
   threshold: r.threshold, windowMinutes: r.windowMinutes, enabled: r.enabled, channelIds: r.channelIds,
 })
 
-const useRules = () => useQuery({ queryKey: ['alert-rules'], queryFn: async () => (await api.get<AlertRule[]>('/alert-rules')).data, refetchInterval: 15_000 })
+const useRules = () => useQuery({ queryKey: ['alert-rules'], queryFn: async () => (await api.get<AlertRule[]>('/alert-rules')).data, meta: LIVE})
 const useChannels = () => useQuery({ queryKey: ['channels'], queryFn: async () => (await api.get<NotificationChannel[]>('/notification-channels')).data })
 
 // ====================================================================== Alerts page
@@ -203,11 +206,12 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
   const changeSignal = (signal: AlertRuleInput['signal']) => {
     setF((p) => ({
       ...p, signal,
-      metricName: signal === 'HostMetric' ? (HOST_METRICS.some((m) => m.value === p.metricName) ? p.metricName : 'cpu') : signal === 'Metric' ? p.metricName : null,
+      metricName: signal === 'HostMetric' ? (HOST_METRICS.some((m) => m.value === p.metricName) ? p.metricName : 'cpu') : signal === 'Metric' ? p.metricName : signal === 'SecurityEvents' ? 'High' : null,
       aggregation: signal === 'HostMetric' && !['Avg', 'Max'].includes(p.aggregation) ? 'Avg' : p.aggregation,
-      comparison: signal === 'HostsDown' ? 'GreaterThan' : p.comparison,
+      comparison: signal === 'HostsDown' ? 'GreaterThan' : signal === 'SecurityEvents' ? 'GreaterOrEqual' : p.comparison,
     }))
     if (signal === 'HostsDown') setThreshold('0')
+    if (signal === 'SecurityEvents') setThreshold('1')
     if (signal === 'HostMetric' && !rule) setThreshold('90')
   }
 
@@ -263,6 +267,14 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
               </select>
             </div>
             <AggSelect value={f.aggregation} onChange={(v) => set('aggregation', v)} options={['Avg', 'Max']} />
+          </div>
+        )}
+        {f.signal === 'SecurityEvents' && (
+          <div>
+            <label htmlFor="r-minsev" className="mb-1 block text-xs font-medium text-muted">Count events of this severity or worse</label>
+            <select id="r-minsev" className={clsx(selectClass, 'w-full')} value={f.metricName ?? 'High'} onChange={(e) => set('metricName', e.target.value)}>
+              {['Low', 'Medium', 'High', 'Critical'].map((s) => <option key={s}>{s}</option>)}
+            </select>
           </div>
         )}
         {f.signal === 'HostsDown' && (
@@ -328,7 +340,7 @@ function AggSelect({ value, onChange, options }: { value: AlertRuleInput['aggreg
 // ---------------------------------------------------------------------- history
 
 function EventsTab() {
-  const events = useQuery({ queryKey: ['alert-events'], queryFn: async () => (await api.get<Paged<AlertEvent>>('/alert-events', { params: { pageSize: 100 } })).data, refetchInterval: 15_000 })
+  const events = useQuery({ queryKey: ['alert-events'], queryFn: async () => (await api.get<Paged<AlertEvent>>('/alert-events', { params: { pageSize: 100 } })).data, meta: LIVE})
   const tone = (s: AlertEvent['deliveryStatus']) => (s === 'Delivered' ? 'green' : s === 'Failed' ? 'red' : s === 'Pending' ? 'amber' : 'neutral')
   return (
     <Card>
@@ -468,7 +480,7 @@ export function IncidentsPage() {
   const incidents = useQuery({
     queryKey: ['incidents', status],
     queryFn: async () => (await api.get<Paged<Incident>>('/incidents', { params: { status: status || undefined, pageSize: 100 } })).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
   const act = useMutation({
     mutationFn: async (v: { id: string; action: 'acknowledge' | 'resolve' }) => api.post(`/incidents/${v.id}/${v.action}`),

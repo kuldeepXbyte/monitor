@@ -6,6 +6,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE, LIVE_HEAVY } from '../lib/live'
 import { formatBytes, formatRate, formatUptime, pct } from '../lib/infra'
 import type { InfraHost, InfraHostDetail, InfraSeries } from '../lib/infraTypes'
 import { canWrite, useAuth } from '../store/auth'
@@ -37,7 +38,7 @@ export function HostsTab() {
   const q = useQuery({
     queryKey: ['infra-hosts', app, status, platform, text, sort],
     queryFn: async () => (await api.get<InfraHost[]>('/infra/hosts', { params: { applicationId: app, status: status || undefined, platform: platform || undefined, search: text || undefined, sort } })).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
 
   return (
@@ -157,7 +158,7 @@ export function HostDetailPage() {
   const detail = useQuery({
     queryKey: ['infra-host', id],
     queryFn: async () => (await api.get<InfraHostDetail>(`/infra/hosts/${id}`)).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
   const series = useQuery({
     queryKey: ['infra-series', id, range],
@@ -166,7 +167,7 @@ export function HostDetailPage() {
       const to = new Date()
       return (await api.get<InfraSeries>(`/infra/hosts/${id}/series`, { params: { from: new Date(to.getTime() - ms).toISOString(), to: to.toISOString() } })).data
     },
-    refetchInterval: 30_000,
+    meta: LIVE_HEAVY,
   })
   const remove = useMutation({
     mutationFn: async () => api.delete(`/infra/hosts/${id}`),

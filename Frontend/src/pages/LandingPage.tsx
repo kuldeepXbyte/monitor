@@ -63,9 +63,7 @@ export default function LandingPage() {
       <header className="relative z-30 border-b border-white/[0.07]">
         <div className="mx-auto flex h-[72px] max-w-[1180px] items-center justify-between px-5 lg:px-8">
           <Link to="/" className="flex items-center gap-2.5" aria-label="dSecure home">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#6c63ff] shadow-[0_0_24px_rgba(108,99,255,.28)]">
-              <ShieldCheck className="h-[18px] w-[18px]" />
-            </span>
+            <img src="/favicon.svg" alt="" width={32} height={32} className="h-8 w-8 rounded-[9px] shadow-[0_0_24px_rgba(108,99,255,.28)]" />
             <span className="text-[17px] font-semibold tracking-[-0.02em]">dSecure</span>
           </Link>
 
@@ -131,7 +129,7 @@ export default function LandingPage() {
           <div className="hero-grid absolute inset-0" />
           <div className="hero-glow absolute left-1/2 top-[-220px] h-[580px] w-[780px] -translate-x-1/2 rounded-full" />
           <div className="relative mx-auto max-w-[1180px] px-5 pb-16 pt-20 text-center lg:px-8 lg:pb-24 lg:pt-24">
-            <div className="mx-auto mb-6 inline-flex items-center gap-2 rounded-full border border-[#7771ff]/25 bg-[#7771ff]/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#bbb8ff]">
+            <div className="hero-badge mx-auto mb-6 inline-flex items-center gap-2 rounded-full border border-[#7771ff]/25 bg-[#7771ff]/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#bbb8ff]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#918cff] shadow-[0_0_10px_#918cff]" />
               Operational intelligence, unified
             </div>
@@ -147,7 +145,7 @@ export default function LandingPage() {
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Link
                 to={status === 'authenticated' ? '/overview' : '/register'}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#6c63ff] px-5 text-[14px] font-semibold shadow-[0_12px_40px_rgba(108,99,255,.24)] transition hover:bg-[#7b73ff] sm:w-auto"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#6c63ff] px-5 text-[14px] font-semibold text-white shadow-[0_12px_40px_rgba(108,99,255,.24)] transition hover:bg-[#7b73ff] sm:w-auto"
               >
                 {status === 'authenticated' ? 'Open your workspace' : 'Create your workspace'}
                 <ArrowRight className="h-4 w-4" />

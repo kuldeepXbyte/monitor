@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Badge, Button, Card, EmptyState, ErrorState, PageHeader, Skeleton, StatTile, selectClass } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE, LIVE_HEAVY } from '../lib/live'
 import type { MetricName, MetricSeries } from '../lib/types'
 import { useUrlParams } from '../lib/url'
 import { useApplications } from './ApplicationPages'
@@ -44,7 +45,7 @@ export default function MetricsPage() {
   const names = useQuery({
     queryKey: ['metric-names', appId],
     queryFn: async () => (await api.get<MetricName[]>('/metrics/names', { params: { applicationId: appId || undefined } })).data,
-    refetchInterval: 30_000,
+    meta: LIVE_HEAVY,
   })
 
   // The URL's metric if it exists here, else the first one (also covers an application switch).
@@ -56,7 +57,7 @@ export default function MetricsPage() {
   const series = useQuery({
     queryKey: ['metric-series', { name, appId, range, agg }],
     enabled: !!name,
-    refetchInterval: 10_000,
+    meta: LIVE,
     queryFn: async () => {
       const ms = RANGES.find((r) => r.key === range)!.ms
       const to = new Date()

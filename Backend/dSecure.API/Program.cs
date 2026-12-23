@@ -13,6 +13,7 @@ using dSecure.API.Alerting;
 using dSecure.API.Email;
 using dSecure.API.Retention;
 using dSecure.API.Security;
+using dSecure.API.SecurityMonitoring;
 using dSecure.Domain;
 using dSecure.Infrastructure;
 
@@ -53,6 +54,13 @@ builder.Services.AddHttpClient(WebhookSender.ClientName, c => c.Timeout = TimeSp
 builder.Services.AddSingleton<WebhookSender>();
 builder.Services.AddScoped<AlertEvaluator>();
 builder.Services.AddHostedService<AlertWorker>();
+
+// ---------- Security monitoring ----------
+builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.Section));
+builder.Services.AddScoped<SecurityDetector>();
+builder.Services.AddHttpClient(ThreatFeeds.ClientName, c => { c.Timeout = TimeSpan.FromSeconds(30); c.MaxResponseContentBufferSize = 5_000_000; })
+    .ConfigurePrimaryHttpMessageHandler(() => OutboundPolicy.CreateHandler(false));
+builder.Services.AddHostedService<ThreatFeeds>();
 
 // ---------- Platform administration ----------
 builder.Services.Configure<SuperAdminOptions>(builder.Configuration.GetSection(SuperAdminOptions.Section));

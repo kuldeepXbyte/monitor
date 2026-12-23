@@ -80,7 +80,7 @@ Monitor the health and performance of servers and infrastructure.
 | Kubernetes Monitoring    | Monitor clusters, nodes, pods, and workloads.   |
 | Infrastructure Dashboard | Display infrastructure health in one place.     |
 
-# **5. Security Monitoring & Threat Detection**
+# **5. Security Monitoring & Threat Detection** ✅
 
 Detect suspicious activities and potential security threats across customer systems.
 

@@ -1,11 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { AlertCircle, ArrowLeft, ChevronLeft, ChevronRight, Filter, RefreshCw, ScrollText, X } from 'lucide-react'
+import { AlertCircle, ArrowLeft, ChevronLeft, ChevronRight, Filter, ScrollText, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { DataTable } from '../components/DataTable'
 import { Badge, Button, Card, CopyButton, ErrorState, PageHeader, Skeleton, StatTile, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE } from '../lib/live'
 import type { Paged, Span, TraceDetail, TraceSummary } from '../lib/types'
 import { useTextParam, useUrlParams } from '../lib/url'
 import { useApplications } from './ApplicationPages'
@@ -58,7 +59,7 @@ export function TracesPage() {
       ).data
     },
     placeholderData: keepPreviousData,
-    refetchInterval: 10_000,
+    meta: page === 1 ? LIVE : undefined,
   })
 
   const appNames = useMemo(() => new Map((apps.data ?? []).map((a) => [a.id, a.name])), [apps.data])
@@ -71,12 +72,6 @@ export function TracesPage() {
       <PageHeader
         title="Trace Explorer"
         subtitle="Search and inspect distributed traces received over OpenTelemetry."
-        actions={
-          <div className="hidden items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs text-muted sm:flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            <RefreshCw className="h-3 w-3" /> Live · 10s
-          </div>
-        }
       />
       <Card className="mb-4 overflow-hidden">
         <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
@@ -266,6 +261,7 @@ export function TraceDetailPage() {
   }
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['trace', traceId],
+    meta: LIVE,
     queryFn: async () => (await api.get<TraceDetail>(`/traces/${traceId}`)).data,
     retry: false,
   })

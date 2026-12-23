@@ -28,6 +28,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<InfraSample> InfraSamples => Set<InfraSample>();
     public DbSet<KubernetesCluster> KubernetesClusters => Set<KubernetesCluster>();
     public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
+    public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
+    public DbSet<ThreatIndicator> ThreatIndicators => Set<ThreatIndicator>();
     public DbSet<AlertRule> AlertRules => Set<AlertRule>();
     public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
     public DbSet<Incident> Incidents => Set<Incident>();
@@ -42,6 +44,34 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Name).HasMaxLength(120).IsRequired();
             e.Property(x => x.SuspendedReason).HasMaxLength(500);
             e.Property(x => x.Plan).HasConversion<string>().HasMaxLength(20);
+        });
+
+        b.Entity<SecurityEvent>(e =>
+        {
+            e.ToTable("security_events");
+            e.HasIndex(x => new { x.OrganizationId, x.Fingerprint }).IsUnique();
+            e.HasIndex(x => new { x.OrganizationId, x.LastSeen }).IsDescending(false, true);
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(30);
+            e.Property(x => x.Severity).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Title).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Evidence).HasMaxLength(700);
+            e.Property(x => x.SourceIp).HasMaxLength(64);
+            e.Property(x => x.Resource).HasMaxLength(200);
+            e.Property(x => x.TraceId).HasMaxLength(64);
+            e.Property(x => x.Fingerprint).HasMaxLength(64).IsRequired();
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ThreatIndicator>(e =>
+        {
+            e.ToTable("threat_indicators");
+            e.HasIndex(x => new { x.OrganizationId, x.Source });
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Value).HasMaxLength(200).IsRequired();
+            e.Property(x => x.Source).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Note).HasMaxLength(300);
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<PlatformAuditEntry>(e =>

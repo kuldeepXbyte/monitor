@@ -18,7 +18,7 @@ namespace dSecure.API.Controllers;
 [Route("api/ingest")]
 [Authorize(AuthenticationSchemes = ApiKeys.Scheme)]
 [EnableRateLimiting("ingest")]
-public sealed class IngestController(ILogStore logs, AppDbContext db, ILogger<IngestController> log) : ControllerBase
+public sealed class IngestController(ILogStore logs, AppDbContext db, ILogger<IngestController> log, SecurityMonitoring.SecurityDetector detector) : ControllerBase
 {
     private const int MaxPropertiesJsonLength = 16_000;
     private const int MaxFutureSkewMinutes = 10;
@@ -63,6 +63,7 @@ public sealed class IngestController(ILogStore logs, AppDbContext db, ILogger<In
         if (entries.Count == 0) return BadRequest(new ProblemDetails { Status = 400, Title = "No log entry had a message." });
 
         await logs.AppendAsync(entries, ct);
+        await detector.InspectLogsAsync(orgId, entries, ct);
         await db.Applications.Where(a => a.Id == appId && a.OrganizationId == orgId)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.LastTelemetryAt, now), ct);
 

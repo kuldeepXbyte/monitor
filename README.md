@@ -119,6 +119,15 @@ Agent__ServerUrl=https://your-dsecure Agent__ApiKey=<YOUR_API_KEY> /opt/dsecure-
 - **Kubernetes:** download `https://your-dsecure/downloads/kubernetes.yaml`, edit the key/URL and `kubectl apply -f` it; one read-only collector pod reports nodes, pods and workloads (usage needs metrics-server).
 - A host that stays silent for three reporting intervals (min. 90 s) is shown **down**. Alert rules can use *Host metric* (cpu, memory, swap, disk, load) and *Hosts not reporting*. Readings are kept 30 days (`Retention__InfraSampleDays`).
 
+## Security monitoring
+The **Security** page shows threats found in the data you already send: brute force, SQL injection, XSS, malicious requests,
+unauthorized access, privilege changes, malware and ransomware indicators, secrets written to logs, unencrypted outbound calls
+and requests from known bad addresses. To be alerted, create an alert rule with the signal **Security events**.
+
+- Send the caller's address, or IP-based detection cannot work: `client.address` on server spans, or a `ClientIp` log property.
+- The server downloads the public block lists in `Security:Feeds` (turn off with `Security__FeedsEnabled=false`).
+- It detects, it does not block, and it is not a vulnerability scanner or antivirus.
+
 ## Alerts and incidents
 In the UI: **Alerts â†’ Notification channels** (add a Slack/Teams/webhook URL, use *Send test*), then **Alerts â†’ Rules â†’ New rule**,
 e.g. "Log count (Error+) is at least 5 in 5 min", choose the channels, and watch **Incidents**.

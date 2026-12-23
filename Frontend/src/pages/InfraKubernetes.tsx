@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE } from '../lib/live'
 import { formatBytes } from '../lib/infra'
 import { InfraRules } from '../lib/infraRules'
 import type { KubernetesCluster, KubernetesClusterDetail } from '../lib/infraTypes'
@@ -21,7 +22,7 @@ export function KubernetesTab() {
   const q = useQuery({
     queryKey: ['infra-clusters', app],
     queryFn: async () => (await api.get<KubernetesCluster[]>('/infra/kubernetes/clusters', { params: { applicationId: app } })).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
   if (q.isLoading) return <Loading />
   if (q.error) return <Card><ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} /></Card>
@@ -73,7 +74,7 @@ export function KubernetesDetailPage() {
   const q = useQuery({
     queryKey: ['infra-cluster', id],
     queryFn: async () => (await api.get<KubernetesClusterDetail>(`/infra/kubernetes/clusters/${id}`)).data,
-    refetchInterval: 15_000,
+    meta: LIVE,
   })
   const remove = useMutation({
     mutationFn: async () => api.delete(`/infra/kubernetes/clusters/${id}`),

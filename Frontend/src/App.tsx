@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'rea
 import Layout from './components/Layout'
 import { Skeleton, Toaster } from './components/ui'
 import { refreshSession } from './lib/api'
+import SecurityPage from './pages/SecurityPage'
 import { AlertsPage, IncidentsPage } from './pages/AlertPages'
 import AdminPages from './pages/AdminPages'
 import ApmPage from './pages/ApmPage'
@@ -89,6 +90,7 @@ export default function App() {
               <Route path="traces/:traceId" element={<TraceDetailPage />} />
               <Route path="metrics" element={<MetricsPage />} />
               <Route path="alerts" element={<AlertsPage />} />
+              <Route path="security" element={<SecurityPage />} />
               <Route path="incidents" element={<IncidentsPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="admin/*" element={<AdminPages />} />

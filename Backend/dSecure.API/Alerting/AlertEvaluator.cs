@@ -131,6 +131,14 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
                 if (app is not null) q = q.Where(h => h.ApplicationId == app);
                 return await q.CountAsync(ct);
             }
+            case AlertSignal.SecurityEvents:
+            {
+                var atLeast = Enum.Parse<SecuritySeverity>(rule.MetricName!);
+                var severities = Enum.GetValues<SecuritySeverity>().Where(s => s >= atLeast).ToList();
+                var q = db.SecurityEvents.Where(e => e.OrganizationId == org && e.LastSeen >= from && e.Status == SecurityEventStatus.Open && severities.Contains(e.Severity));
+                if (app is not null) q = q.Where(e => e.ApplicationId == app);
+                return await q.CountAsync(ct);
+            }
             default:
                 throw new ArgumentOutOfRangeException(nameof(rule), rule.Signal, "Unknown alert signal.");
         }
@@ -209,6 +217,7 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
             AlertSignal.TraceLatency => $"{r.Aggregation} root span duration (ms)",
             AlertSignal.HostMetric => $"{r.Aggregation} host {r.MetricName} ({(r.MetricName == "load" ? "load average" : "%")})",
             AlertSignal.HostsDown => "Hosts not reporting",
+            AlertSignal.SecurityEvents => $"Security events ({r.MetricName}+)",
             _ => r.Signal.ToString(),
         };
         var op = r.Comparison switch { AlertComparison.GreaterThan => ">", AlertComparison.GreaterOrEqual => ">=", _ => "<" };

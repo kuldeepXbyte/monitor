@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { DataTable } from '../components/DataTable'
 import { Badge, Button, Card, CopyButton, PageHeader, Tabs, selectClass } from '../components/ui'
 import { api, downloadFile, errorMessage } from '../lib/api'
+import { LIVE } from '../lib/live'
 import { LOG_LEVELS, type LogEntry, type LogFacets, type LogSeverity, type Paged } from '../lib/types'
 import { useTextParam, useUrlParams } from '../lib/url'
 import { toast } from '../store/ui'
@@ -129,6 +130,7 @@ export default function LogsPage() {
     placeholderData: keepPreviousData,
     // Live tail: poll every 3s, always showing the newest page.
     refetchInterval: live ? 3000 : false,
+    meta: page === 1 && !live ? LIVE : undefined,
   })
 
   const toggleLevel = (l: LogSeverity) => set({ levels: LOG_LEVELS.filter((x) => (x === l ? !levels.has(x) : levels.has(x))).join(',') })

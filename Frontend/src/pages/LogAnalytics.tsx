@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Badge, Card, EmptyState, ErrorState, Skeleton, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE_HEAVY } from '../lib/live'
 import { LOG_LEVELS, type LogSeverity, type LogStats } from '../lib/types'
 import { filterParams, levelTone, type LogFilters } from './LogsPage'
 
@@ -31,7 +32,7 @@ export function LogAnalytics({ filters, onPickSearch, onPickService }: {
   const q = useQuery({
     queryKey: ['log-stats', filters],
     queryFn: async () => (await api.get<LogStats>('/logs/stats', { params: filterParams(filters, { analytics: true }) })).data,
-    refetchInterval: 30_000,
+    meta: LIVE_HEAVY,
   })
 
   if (q.isLoading)

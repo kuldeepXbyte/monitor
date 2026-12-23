@@ -132,7 +132,7 @@ export interface MetricSeries {
 }
 
 // ---------- Alerting ----------
-export type AlertSignal = 'LogCount' | 'Metric' | 'TraceErrors' | 'TraceLatency' | 'HostMetric' | 'HostsDown'
+export type AlertSignal = 'LogCount' | 'Metric' | 'TraceErrors' | 'TraceLatency' | 'HostMetric' | 'HostsDown' | 'SecurityEvents'
 export type AlertComparison = 'GreaterThan' | 'GreaterOrEqual' | 'LessThan'
 export type AlertSeverity = 'Info' | 'Warning' | 'Critical'
 export type Aggregation = 'Avg' | 'Sum' | 'Min' | 'Max' | 'Count'
@@ -146,6 +146,7 @@ export const ALERT_SIGNALS: { value: AlertSignal; label: string }[] = [
   { value: 'TraceLatency', label: 'Request latency (ms)' },
   { value: 'HostMetric', label: 'Host metric' },
   { value: 'HostsDown', label: 'Hosts not reporting' },
+  { value: 'SecurityEvents', label: 'Security events' },
 ]
 export const HOST_METRICS: { value: string; label: string }[] = [
   { value: 'cpu', label: 'CPU usage (%)' },

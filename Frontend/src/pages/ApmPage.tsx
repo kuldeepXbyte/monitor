@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import clsx from 'clsx'
-import { Filter, GitBranch, RefreshCw, ScrollText, Search } from 'lucide-react'
+import { Filter, GitBranch, ScrollText, Search } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { DataTable } from '../components/DataTable'
 import { Badge, Card, EmptyState, ErrorState, PageHeader, Skeleton, StatTile, Tabs, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
+import { LIVE_HEAVY } from '../lib/live'
 import type {
   ApmCode, ApmDatabase, ApmEndpoint, ApmErrorGroup, ApmExternal, ApmSeries, ApmService, ApmSlowTransaction, ApmSort, ServiceMapData,
 } from '../lib/types'
@@ -52,7 +53,7 @@ interface Scope {
 function useApm<T>(path: string, scope: Scope, extra: Record<string, string | number | boolean | undefined> = {}, opts: { ignoreService?: boolean } = {}) {
   return useQuery({
     queryKey: ['apm', path, scope, extra, opts.ignoreService ?? false],
-    refetchInterval: 30_000,
+    meta: LIVE_HEAVY,
     queryFn: async () => {
       const ms = APM_RANGES.find((r) => r.key === scope.range)?.ms ?? 3600_000
       const to = new Date()
@@ -97,12 +98,6 @@ export default function ApmPage() {
       <PageHeader
         title="Application Performance"
         subtitle="Service health, requests, errors, dependencies and code performance from distributed telemetry."
-        actions={
-          <div className="hidden items-center gap-1.5 rounded-md border border-line bg-panel px-2.5 py-1.5 text-xs text-muted sm:flex">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            <RefreshCw className="h-3 w-3" /> Live · 30s
-          </div>
-        }
       />
       <Card className="mb-4 overflow-hidden">
         <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">

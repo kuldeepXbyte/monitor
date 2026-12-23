@@ -22,7 +22,7 @@ namespace dSecure.API.Controllers;
 [ApiController]
 [Authorize(AuthenticationSchemes = ApiKeys.Scheme)]
 [EnableRateLimiting("ingest")]
-public sealed class OtlpController(ILogStore logs, ITraceStore traces, IMetricStore metrics, AppDbContext db) : ControllerBase
+public sealed class OtlpController(ILogStore logs, ITraceStore traces, IMetricStore metrics, AppDbContext db, SecurityMonitoring.SecurityDetector detector) : ControllerBase
 {
     private const int MaxDecompressedBytes = 8_000_000;
 
@@ -31,7 +31,9 @@ public sealed class OtlpController(ILogStore logs, ITraceStore traces, IMetricSt
     public async Task<IActionResult> Traces(CancellationToken ct)
     {
         if (await ReadAsync(ExportTraceServiceRequest.Parser, ct) is not { } req) return BadOtlp();
-        await traces.AppendAsync(OtlpMapper.ToSpans(req, Ctx()), ct);
+        var spans = OtlpMapper.ToSpans(req, Ctx());
+        await traces.AppendAsync(spans, ct);
+        await detector.InspectSpansAsync(User.OrgId(), spans, ct);
         await TouchAsync(ct);
         return Proto(new ExportTraceServiceResponse());
     }
@@ -51,7 +53,9 @@ public sealed class OtlpController(ILogStore logs, ITraceStore traces, IMetricSt
     public async Task<IActionResult> Logs(CancellationToken ct)
     {
         if (await ReadAsync(ExportLogsServiceRequest.Parser, ct) is not { } req) return BadOtlp();
-        await logs.AppendAsync(OtlpMapper.ToLogs(req, Ctx()), ct);
+        var entries = OtlpMapper.ToLogs(req, Ctx());
+        await logs.AppendAsync(entries, ct);
+        await detector.InspectLogsAsync(User.OrgId(), entries, ct);
         await TouchAsync(ct);
         return Proto(new ExportLogsServiceResponse());
     }

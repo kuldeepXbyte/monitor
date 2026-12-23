@@ -3,25 +3,42 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { z } from 'zod'
-import { Button, Field } from '../components/ui'
+import { CheckCircle2 } from 'lucide-react'
+import { Button, Field, Logo } from '../components/ui'
 import { api, errorCode, errorMessage } from '../lib/api'
 import type { AuthResponse, InvitationPreview, RegisterResponse } from '../lib/types'
 import { useAuth } from '../store/auth'
 
 function Shell({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer: ReactNode }) {
   return (
-    <div className="grid min-h-full place-items-center bg-bg p-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex items-center gap-2">
-          <div className="grid h-7 w-7 place-items-center rounded bg-accent text-xs font-bold text-accent-fg">N</div>
-          <span className="text-base font-semibold tracking-tight">dSecure</span>
+    <div className="app-surface grid min-h-full lg:grid-cols-[1.05fr_1fr]">
+      <aside className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-[#1b1650] via-[#2a1f7a] to-[#4c2a9e] p-12 text-white lg:flex">
+        <Logo />
+        <div className="max-w-md">
+          <h2 className="text-3xl font-semibold leading-tight tracking-tight">See your whole system in one place.</h2>
+          <ul className="mt-6 space-y-3 text-sm text-white/80">
+            {['Logs, traces and metrics through standard OpenTelemetry', 'Servers, containers and Kubernetes, live', 'Alerts and incidents before your customers notice'].map((line) => (
+              <li key={line} className="flex items-center gap-2.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-violet-300" aria-hidden />
+                {line}
+              </li>
+            ))}
+          </ul>
         </div>
-        <div className="rounded-lg border border-line bg-panel p-6">
-          <h1 className="text-base font-semibold">{title}</h1>
-          <p className="mb-5 mt-1 text-xs text-muted">{subtitle}</p>
-          {children}
+        <p className="text-xs text-white/50">Observability for teams that ship.</p>
+      </aside>
+      <div className="grid place-items-center p-4">
+        <div className="w-full max-w-sm">
+          <div className="mb-6 lg:hidden">
+            <Logo />
+          </div>
+          <div className="rounded-2xl border border-line bg-panel p-7 shadow-card">
+            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+            <p className="mb-6 mt-1 text-[13px] text-muted">{subtitle}</p>
+            {children}
+          </div>
+          <p className="mt-5 text-center text-xs text-muted">{footer}</p>
         </div>
-        <p className="mt-4 text-center text-xs text-muted">{footer}</p>
       </div>
     </div>
   )

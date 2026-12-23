@@ -21,7 +21,7 @@ namespace dSecure.API.Controllers;
 [Route("api/ingest")]
 [Authorize(AuthenticationSchemes = ApiKeys.Scheme)]
 [EnableRateLimiting("ingest")]
-public sealed class InfraIngestController(AppDbContext db, ILogger<InfraIngestController> log) : ControllerBase
+public sealed class InfraIngestController(AppDbContext db, ILogger<InfraIngestController> log, SecurityMonitoring.SecurityDetector detector) : ControllerBase
 {
     private const int MaxFutureSkewMinutes = 10;
     private const int MaxDisks = 64, MaxInterfaces = 32, MaxProcesses = 50, MaxServices = 300, MaxChecks = 100, MaxContainers = 500;
@@ -101,6 +101,7 @@ public sealed class InfraIngestController(AppDbContext db, ILogger<InfraIngestCo
 
         await db.SaveChangesAsync(ct);
         await db.Applications.Where(a => a.Id == appId && a.OrganizationId == orgId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastTelemetryAt, now), ct);
+        await detector.InspectHostAsync(orgId, appId, name, snapshot.TopProcesses, ct);
         log.LogDebug("Infra report from {Host} for application {ApplicationId}", name, appId);
         return Accepted();
     }

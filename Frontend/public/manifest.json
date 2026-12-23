@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "dSecure",
+  "short_name": "dSecure",
+  "description": "Logs, traces, metrics, infrastructure and security monitoring in one workspace.",
+  "start_url": "/overview",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090b12",
+  "theme_color": "#5b4cf0",
+  "icons": [
+    { "src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any" },
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "/icon-maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Security", "url": "/security" },
+    { "name": "Logs", "url": "/logs" },
+    { "name": "Incidents", "url": "/incidents" }
+  ]
+}

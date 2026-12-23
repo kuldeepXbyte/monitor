@@ -108,6 +108,8 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
 
         switch (r.Signal)
         {
+            case AlertSignal.SecurityEvents when !Enum.TryParse<SecuritySeverity>(r.MetricName, out var s) || !Enum.IsDefined(s) || s == SecuritySeverity.Info:
+                return Bad("Choose the minimum severity: Low, Medium, High or Critical.");
             case AlertSignal.Metric when string.IsNullOrWhiteSpace(r.MetricName):
                 return Bad("A metric name is required for metric alerts.");
             case AlertSignal.TraceLatency when r.Aggregation is not (MetricAggregation.Avg or MetricAggregation.Max):
@@ -133,7 +135,7 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
         rule.Signal = r.Signal;
         rule.Severity = r.Severity;
         // Only the parameters that belong to the signal are kept, so a rule never carries stale unrelated settings.
-        rule.MetricName = r.Signal is AlertSignal.Metric or AlertSignal.HostMetric ? r.MetricName!.Trim() : null;
+        rule.MetricName = r.Signal is AlertSignal.Metric or AlertSignal.HostMetric or AlertSignal.SecurityEvents ? r.MetricName!.Trim() : null;
         rule.Aggregation = r.Signal is AlertSignal.Metric or AlertSignal.TraceLatency or AlertSignal.HostMetric ? r.Aggregation : MetricAggregation.Avg;
         rule.MinLogLevel = r.Signal == AlertSignal.LogCount ? r.MinLogLevel : null;
         rule.SearchText = r.Signal == AlertSignal.LogCount && !string.IsNullOrWhiteSpace(r.SearchText) ? r.SearchText.Trim() : null;
