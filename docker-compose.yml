@@ -45,6 +45,11 @@ services:
       Billing__ContactUrl: ${BILLING_CONTACT_URL:-}
       SuperAdmin__Email: ${SUPERADMIN_EMAIL:-}
       SuperAdmin__Password: ${SUPERADMIN_PASSWORD:-}
+      # AI assistant: empty key = switched off. Each organization also has to opt in.
+      Ai__ApiKey: ${AI_API_KEY:-}
+      Ai__Model: ${AI_MODEL:-claude-opus-5-6}
+      # Set false on a server with no internet access (stops the calls to the OSV vulnerability database).
+      Vulnerabilities__Enabled: ${VULNERABILITY_SCAN:-true}
     depends_on:
       postgres:
         condition: service_healthy

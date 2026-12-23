@@ -151,6 +151,7 @@ function Events() {
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {e.traceId && <Link className="text-accent hover:underline" to={`/traces/${e.traceId}`}>Open trace</Link>}
+                  <Link className="text-accent hover:underline" to={`/assistant?event=${e.id}`}>Explain</Link>
                   {e.sourceIp && <Button onClick={() => filter('ip', e.sourceIp!)}>All from {e.sourceIp}</Button>}
                   {writer && (['Acknowledged', 'Dismissed', 'Open'] as Status[]).filter((s) => s !== e.status).map((s) => (
                     <Button key={s} loading={setStatus.isPending} onClick={() => setStatus.mutate({ id: e.id, status: s })}>

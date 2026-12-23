@@ -1,10 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import { Skeleton, Toaster } from './components/ui'
 import { refreshSession } from './lib/api'
 import SecurityPage from './pages/SecurityPage'
+
+// Loaded only when opened: it brings the Markdown renderer and the whole guide with it.
+const HelpPage = lazy(() => import('./pages/HelpPage'))
+const AssistantPage = lazy(() => import('./pages/AssistantPage'))
+const DashboardsPage = lazy(() => import('./pages/DashboardsPage'))
+const MonitorsPage = lazy(() => import('./pages/MonitorsPage'))
+const ReportsPage = lazy(() => import('./pages/ReportsPage'))
+const SupportPage = lazy(() => import('./pages/SupportPage'))
+const VulnerabilitiesPage = lazy(() => import('./pages/VulnerabilitiesPage'))
 import { AlertsPage, IncidentsPage } from './pages/AlertPages'
 import AdminPages from './pages/AdminPages'
 import ApmPage from './pages/ApmPage'
@@ -91,7 +100,14 @@ export default function App() {
               <Route path="metrics" element={<MetricsPage />} />
               <Route path="alerts" element={<AlertsPage />} />
               <Route path="security" element={<SecurityPage />} />
+              <Route path="help" element={<Suspense fallback={null}><HelpPage /></Suspense>} />
               <Route path="incidents" element={<IncidentsPage />} />
+              <Route path="monitors" element={<Suspense fallback={null}><MonitorsPage /></Suspense>} />
+              <Route path="vulnerabilities" element={<Suspense fallback={null}><VulnerabilitiesPage /></Suspense>} />
+              <Route path="dashboards" element={<Suspense fallback={null}><DashboardsPage /></Suspense>} />
+              <Route path="reports" element={<Suspense fallback={null}><ReportsPage /></Suspense>} />
+              <Route path="assistant" element={<Suspense fallback={null}><AssistantPage /></Suspense>} />
+              <Route path="support" element={<Suspense fallback={null}><SupportPage /></Suspense>} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="admin/*" element={<AdminPages />} />
             </Route>

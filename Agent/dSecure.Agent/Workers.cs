@@ -42,7 +42,8 @@ public sealed class HostWorker(
                 System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(), Environment.ProcessorCount, r.MemoryTotal, HostCollector.LocalIPv4(), Version,
                 (int)options.Interval.TotalSeconds),
             DateTime.UtcNow, r.CpuPercent, r.Load1, r.MemoryUsed, r.SwapUsed, r.SwapTotal, r.UptimeSeconds, r.NetRx, r.NetTx, r.ProcessCount,
-            r.Disks, r.Interfaces, r.TopProcesses, servicesTask.Result, checksTask.Result, containers?.Containers, containers?.Version);
+            r.Disks, r.Interfaces, r.TopProcesses, servicesTask.Result, checksTask.Result, containers?.Containers, containers?.Version,
+            HostCollector.ListeningPorts(options));
         if (await reporter.SendHostAsync(report, ct)) log.LogDebug("Reported: CPU {Cpu:0.0}%, memory {Mem:0.0}%", r.CpuPercent, r.MemoryTotal == 0 ? 0 : 100.0 * r.MemoryUsed / r.MemoryTotal);
     }
 }

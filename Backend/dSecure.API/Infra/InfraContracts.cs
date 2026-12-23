@@ -15,7 +15,7 @@ public sealed record InfraReportRequest(
     double CpuPercent, double? Load1, long MemoryUsedBytes, long SwapUsedBytes, long SwapTotalBytes, long UptimeSeconds,
     double NetRxBytesPerSec, double NetTxBytesPerSec, int ProcessCount,
     List<DiskInfo>? Disks, List<NicInfo>? Interfaces, List<ProcessInfo>? TopProcesses, List<ServiceInfo>? Services, List<CheckInfo>? Checks,
-    List<ContainerInfo>? Containers, string? DockerVersion);
+    List<ContainerInfo>? Containers, string? DockerVersion, List<int>? ListeningPorts = null);
 
 public sealed record KubernetesReportRequest(
     [Required, MaxLength(200)] string ClusterName, string? Version, int IntervalSeconds,

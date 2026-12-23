@@ -11,7 +11,8 @@ namespace dSecure.API.Retention;
 /// never holds an unbounded amount of work; whatever is left is taken on the next cycle.
 /// </summary>
 public sealed class RetentionProcessor(AppDbContext db, IOptionsMonitor<RetentionOptions> options,
-    IOptionsMonitor<SecurityMonitoring.SecurityOptions> security, ILogger<RetentionProcessor> log)
+    IOptionsMonitor<SecurityMonitoring.SecurityOptions> security,
+    IOptionsMonitor<Monitoring.MonitoringOptions> monitoring, ILogger<RetentionProcessor> log)
 {
     private const long LockKey = 0x4E45584D4F4E03;
 
@@ -53,6 +54,9 @@ public sealed class RetentionProcessor(AppDbContext db, IOptionsMonitor<Retentio
 
         var securityCutoff = nowUtc.AddDays(-Math.Clamp(security.CurrentValue.EventDays, 1, 3650));
         total += await db.SecurityEvents.Where(e => e.LastSeen < securityCutoff).ExecuteDeleteAsync(ct);
+
+        var checkCutoff = nowUtc.AddDays(-Math.Clamp(monitoring.CurrentValue.RetentionDays, 1, 3650));
+        total += await db.MonitorResults.Where(r => r.Timestamp < checkCutoff).ExecuteDeleteAsync(ct);
 
         await tx.CommitAsync(ct);
         if (total > 0) log.LogInformation("Log retention removed {Count} rows", total);

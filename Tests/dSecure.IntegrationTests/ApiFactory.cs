@@ -53,6 +53,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("App:PublicUrl", "http://localhost:3000");
         builder.UseSetting("Email:Enabled", "false");
         builder.UseSetting("Security:FeedsEnabled", "false"); // no downloads from tests
+        builder.UseSetting("Monitoring:Enabled", "false"); // tests run the checks themselves
+        builder.UseSetting("Vulnerabilities:Enabled", "true");
+        builder.UseSetting("Reports:Enabled", "false");
     }
 
     protected override void Dispose(bool disposing)

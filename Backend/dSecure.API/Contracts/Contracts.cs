@@ -174,13 +174,17 @@ public sealed class AlertRuleRequest
     [Range(1, 1440)] public int WindowMinutes { get; set; } = 5;
     public bool Enabled { get; set; } = true;
     [MaxLength(20)] public List<Guid> ChannelIds { get; set; } = [];
+    [Range(0, 10080)] public int RepeatSuppressMinutes { get; set; }
+    [Range(0, 10080)] public int EscalateAfterMinutes { get; set; }
+    [MaxLength(20)] public List<Guid> EscalationChannelIds { get; set; } = [];
 }
 
 public sealed record AlertRuleDto(
     Guid Id, Guid? ApplicationId, string Name, AlertSignal Signal, AlertSeverity Severity, string? MetricName,
     MetricAggregation Aggregation, LogSeverity? MinLogLevel, string? SearchText, AlertComparison Comparison, double Threshold,
     int WindowMinutes, bool Enabled, IReadOnlyList<Guid> ChannelIds, AlertState State, DateTime? StateSince,
-    DateTime? LastEvaluatedAt, double? LastValue, string? LastError, DateTime CreatedAt);
+    DateTime? LastEvaluatedAt, double? LastValue, string? LastError, DateTime CreatedAt,
+    int RepeatSuppressMinutes, int EscalateAfterMinutes, IReadOnlyList<Guid> EscalationChannelIds);
 
 public sealed record AlertEventDto(
     long Id, Guid? RuleId, string RuleName, AlertEventKind Kind, AlertSeverity Severity, double Value, double Threshold,
@@ -188,4 +192,6 @@ public sealed record AlertEventDto(
 
 public sealed record IncidentDto(
     Guid Id, Guid? RuleId, string Title, AlertSeverity Severity, IncidentStatus Status, DateTime StartedAt,
-    DateTime? AcknowledgedAt, DateTime? ResolvedAt, bool AutoResolved);
+    DateTime? AcknowledgedAt, DateTime? ResolvedAt, bool AutoResolved, Guid? AssignedToUserId, DateTime? EscalatedAt);
+
+public sealed record AssignIncidentRequest(Guid? UserId);

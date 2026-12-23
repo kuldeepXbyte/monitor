@@ -10,7 +10,7 @@ public sealed record HostInfo(string Name, string Platform, string? OsDescriptio
 public sealed record HostReport(
     HostInfo Host, DateTime Timestamp, double CpuPercent, double? Load1, long MemoryUsedBytes, long SwapUsedBytes, long SwapTotalBytes, long UptimeSeconds,
     double NetRxBytesPerSec, double NetTxBytesPerSec, int ProcessCount, IReadOnlyList<DiskInfo> Disks, IReadOnlyList<NicInfo> Interfaces,
-    IReadOnlyList<ProcessInfo> TopProcesses, IReadOnlyList<ServiceInfo> Services, IReadOnlyList<CheckInfo> Checks, IReadOnlyList<ContainerInfo>? Containers, string? DockerVersion);
+    IReadOnlyList<ProcessInfo> TopProcesses, IReadOnlyList<ServiceInfo> Services, IReadOnlyList<CheckInfo> Checks, IReadOnlyList<ContainerInfo>? Containers, string? DockerVersion, IReadOnlyList<int>? ListeningPorts = null);
 
 public sealed record ClusterReport(string ClusterName, string? Version, int IntervalSeconds, IReadOnlyList<K8sNode> Nodes, IReadOnlyList<K8sPod> Pods, IReadOnlyList<K8sWorkload> Workloads);
 

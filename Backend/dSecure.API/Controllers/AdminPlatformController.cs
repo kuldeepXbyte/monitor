@@ -67,7 +67,7 @@ public sealed class AdminPlatformController(
             ActiveOrganizations7d: await orgs.LongCountAsync(o => db.ApiKeys.Any(k => k.OrganizationId == o.Id && k.LastUsedAt >= d7), ct),
             SuspendedOrganizations: await orgs.LongCountAsync(o => o.SuspendedAt != null, ct),
             NewOrganizations30d: await orgs.LongCountAsync(o => o.CreatedAt >= d30, ct),
-            OpenIncidents: await db.Incidents.LongCountAsync(i => i.Status != IncidentStatus.Resolved, ct),
+            OpenIncidents: await db.Incidents.LongCountAsync(i => i.Status != IncidentStatus.Resolved && i.Status != IncidentStatus.Closed, ct),
             FiringRules: await db.AlertRules.LongCountAsync(r => r.State == AlertState.Firing, ct),
             Ingestion24h: new AdminUsageDto(hourly.Sum(h => h.Logs), hourly.Sum(h => h.Spans), hourly.Sum(h => h.MetricPoints)),
             CustomerGrowth: await Daily(customers.Select(u => u.CreatedAt)),

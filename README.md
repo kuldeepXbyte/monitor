@@ -11,6 +11,8 @@ and **Chunk 3** (alert rules, notification channels, incidents).
 | `Frontend/` | React + TypeScript + Vite + Tailwind, TanStack Query, Zustand, React Hook Form + Zod |
 | `Tests/dSecure.IntegrationTests` | API tests against a real PostgreSQL |
 
+**Documentation:** [User guide](Frontend/src/content/USER_GUIDE.md) · [Test scenarios](docs/TEST_SCENARIOS.md) · [Deployment](DEPLOY.md)
+
 ## Prerequisites
 .NET 10 SDK, Node 20+, a local PostgreSQL 16+ (Docker Desktop only for the optional full stack).
 
@@ -126,7 +128,13 @@ and requests from known bad addresses. To be alerted, create an alert rule with 
 
 - Send the caller's address, or IP-based detection cannot work: `client.address` on server spans, or a `ClientIp` log property.
 - The server downloads the public block lists in `Security:Feeds` (turn off with `Security__FeedsEnabled=false`).
-- It detects, it does not block, and it is not a vulnerability scanner or antivirus.
+- It detects, it does not block, and it is not an antivirus.
+
+## Monitoring, vulnerabilities, assistant and the business side
+- **Uptime monitors** run from the API server (`Monitoring__Enabled`, private addresses refused). Ping needs `ping` in the image (the Dockerfile installs it).
+- **Vulnerabilities:** uploaded dependency files are checked against the public OSV database (`Vulnerabilities__Enabled=false` for a server without internet).
+- **Assistant:** set `AI_API_KEY` (`Ai__ApiKey`; usage is billed to that key, model `Ai__Model`). Each organization must also switch it on, after which summaries of its telemetry are sent to Anthropic. The default model needs 30-day data retention on the Anthropic account.
+- **Reports** can be emailed on a schedule (`Reports__Enabled`); **Support** requests and **Invoices** are answered and raised in the Admin console. Payments are collected outside dSecure.
 
 ## Alerts and incidents
 In the UI: **Alerts â†’ Notification channels** (add a Slack/Teams/webhook URL, use *Send test*), then **Alerts â†’ Rules â†’ New rule**,

@@ -14,6 +14,8 @@ public class Organization
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     /// <summary>How long logs are kept. Null = the server default (<c>Retention:DefaultLogDays</c>).</summary>
     public int? LogRetentionDays { get; set; }
+    /// <summary>An administrator allowed telemetry summaries to be sent to the AI provider.</summary>
+    public bool AiEnabled { get; set; }
 
     /// <summary>The internal organization that holds platform staff accounts. Excluded from customer counts.</summary>
     public bool IsPlatform { get; set; }

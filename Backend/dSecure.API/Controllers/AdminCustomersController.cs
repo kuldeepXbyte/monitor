@@ -235,6 +235,9 @@ public sealed class AdminCustomersController(
         if (org is null) return NotFound();
         if (org.IsPlatform) return BadRequest(new ProblemDetails { Status = 400, Title = "The platform organization cannot be deleted." });
 
+        if (await db.Invoices.AnyAsync(i => i.OrganizationId == id, ct))
+            return Conflict(new ProblemDetails { Status = 409, Title = "This organization has invoices, which are financial records. Suspend it instead." });
+
         var name = org.Name;
         await db.AlertEvents.Where(e => e.OrganizationId == id).ExecuteDeleteAsync(ct);
         await db.Incidents.Where(i => i.OrganizationId == id).ExecuteDeleteAsync(ct);

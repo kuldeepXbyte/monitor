@@ -132,12 +132,12 @@ export interface MetricSeries {
 }
 
 // ---------- Alerting ----------
-export type AlertSignal = 'LogCount' | 'Metric' | 'TraceErrors' | 'TraceLatency' | 'HostMetric' | 'HostsDown' | 'SecurityEvents'
-export type AlertComparison = 'GreaterThan' | 'GreaterOrEqual' | 'LessThan'
+export type AlertSignal = 'LogCount' | 'Metric' | 'TraceErrors' | 'TraceLatency' | 'HostMetric' | 'HostsDown' | 'SecurityEvents' | 'MonitorsDown' | 'CertificateExpiry'
+export type AlertComparison = 'GreaterThan' | 'GreaterOrEqual' | 'LessThan' | 'AboveBaseline'
 export type AlertSeverity = 'Info' | 'Warning' | 'Critical'
 export type Aggregation = 'Avg' | 'Sum' | 'Min' | 'Max' | 'Count'
-export type ChannelType = 'Webhook' | 'Slack' | 'Teams'
-export type IncidentStatus = 'Open' | 'Acknowledged' | 'Resolved'
+export type ChannelType = 'Webhook' | 'Slack' | 'Teams' | 'Email'
+export type IncidentStatus = 'Open' | 'Acknowledged' | 'Investigating' | 'Resolved' | 'Closed'
 
 export const ALERT_SIGNALS: { value: AlertSignal; label: string }[] = [
   { value: 'LogCount', label: 'Log count' },
@@ -147,6 +147,8 @@ export const ALERT_SIGNALS: { value: AlertSignal; label: string }[] = [
   { value: 'HostMetric', label: 'Host metric' },
   { value: 'HostsDown', label: 'Hosts not reporting' },
   { value: 'SecurityEvents', label: 'Security events' },
+  { value: 'MonitorsDown', label: 'Uptime monitors down' },
+  { value: 'CertificateExpiry', label: 'Days until a certificate expires' },
 ]
 export const HOST_METRICS: { value: string; label: string }[] = [
   { value: 'cpu', label: 'CPU usage (%)' },
@@ -159,6 +161,7 @@ export const COMPARISONS: { value: AlertComparison; label: string; symbol: strin
   { value: 'GreaterThan', label: 'is above', symbol: '>' },
   { value: 'GreaterOrEqual', label: 'is at least', symbol: '>=' },
   { value: 'LessThan', label: 'is below', symbol: '<' },
+  { value: 'AboveBaseline', label: 'is above usual by (%)', symbol: '>%' },
 ]
 export const ALERT_SEVERITIES: AlertSeverity[] = ['Info', 'Warning', 'Critical']
 export const AGGREGATIONS: Aggregation[] = ['Avg', 'Sum', 'Min', 'Max', 'Count']
@@ -178,6 +181,9 @@ export interface AlertRuleInput {
   windowMinutes: number
   enabled: boolean
   channelIds: string[]
+  repeatSuppressMinutes: number
+  escalateAfterMinutes: number
+  escalationChannelIds: string[]
 }
 
 export interface AlertRule extends AlertRuleInput {
@@ -194,14 +200,14 @@ export interface AlertEvent {
   id: number
   ruleId: string | null
   ruleName: string
-  kind: 'Fired' | 'Resolved'
+  kind: 'Fired' | 'Resolved' | 'Escalated'
   severity: AlertSeverity
   value: number
   threshold: number
   message: string
   incidentId: string | null
   timestamp: string
-  deliveryStatus: 'Pending' | 'Delivered' | 'Failed' | 'NoChannels'
+  deliveryStatus: 'Pending' | 'Delivered' | 'Failed' | 'NoChannels' | 'Suppressed'
   attempts: number
   deliveryError: string | null
 }
@@ -225,6 +231,8 @@ export interface Incident {
   acknowledgedAt: string | null
   resolvedAt: string | null
   autoResolved: boolean
+  assignedToUserId: string | null
+  escalatedAt: string | null
 }
 
 // ---------- Accounts ----------

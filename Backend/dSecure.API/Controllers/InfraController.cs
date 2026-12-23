@@ -102,6 +102,7 @@ public sealed class InfraController(AppDbContext db, IAuditLog audit) : Controll
         var host = await db.InfraHosts.FirstOrDefaultAsync(h => h.Id == id && h.OrganizationId == orgId, ct);
         if (host is null) return NotFound();
         await db.InfraSamples.Where(s => s.HostId == id && s.OrganizationId == orgId).ExecuteDeleteAsync(ct);
+        await db.VulnerabilityFindings.Where(f => f.OrganizationId == orgId && f.SourceId == id).ExecuteDeleteAsync(ct);
         db.InfraHosts.Remove(host);
         audit.Record(orgId, AuditActions.HostRemoved, "host", id.ToString(), host.Name);
         await db.SaveChangesAsync(ct);

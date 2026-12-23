@@ -42,11 +42,24 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile full u
 ```
 Database changes are applied when the API starts. Take a backup first.
 
-## Back up (run daily, and copy the file off the server)
+## Backups
+The `backup` service dumps the database once a day and keeps `BACKUP_KEEP_DAYS` (14) days. The dumps are on the same
+server as the database, so **copy them elsewhere regularly**. They hold the encryption keys for notification-channel URLs:
+store them as secrets.
+
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T postgres pg_dump -U dsecure dsecure | gzip > backup-$(date +%F).sql.gz
+C="docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile full"
+$C logs --tail 5 backup                 # "backup written: ..." (or BACKUP FAILED)
+$C cp backup:/backups ./backups         # copy the dumps out, then download them
 ```
-The backup holds the encryption keys for notification-channel URLs, so store it as a secret.
+
+### Restore
+This replaces the current data with the dump.
+```bash
+$C stop api
+$C exec -T backup sh -c 'gunzip -c /backups/<file>.sql.gz | psql -v ON_ERROR_STOP=1 -q'
+$C start api
+```
 
 ## If something is wrong
 ```bash

@@ -158,6 +158,21 @@ public sealed class HostCollector(AgentOptions options, ILogger<HostCollector> l
         return (nics, totalRx, totalTx);
     }
 
+    /// <summary>TCP ports listening on a non-loopback address. Null when it cannot be read (or the host is only mounted into a container).</summary>
+    public static IReadOnlyList<int>? ListeningPorts(AgentOptions options)
+    {
+        if (options.ProcPath != "/proc" && options.ProcPath.Length > 0) return null; // inside a container this would list the container's own ports
+        try
+        {
+            return System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners()
+                .Where(e => !System.Net.IPAddress.IsLoopback(e.Address)).Select(e => e.Port).Distinct().Order().Take(500).ToList();
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException)
+        {
+            return null;
+        }
+    }
+
     public static string? LocalIPv4()
     {
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())

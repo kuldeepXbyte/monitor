@@ -18,15 +18,20 @@ public enum AlertSignal
     HostsDown,
     /// <summary>Number of open security events in the window of severity <c>MetricName</c> (Low, Medium, High, Critical) or worse.</summary>
     SecurityEvents,
+    /// <summary>Number of uptime monitors that are down right now.</summary>
+    MonitorsDown,
+    /// <summary>Days until the soonest certificate expiry among HTTPS monitors.</summary>
+    CertificateExpiry,
 }
 
-public enum AlertComparison { GreaterThan, GreaterOrEqual, LessThan }
+/// <summary>AboveBaseline: the threshold is how many percent above its recent usual level the value must be.</summary>
+public enum AlertComparison { GreaterThan, GreaterOrEqual, LessThan, AboveBaseline }
 
 public enum AlertSeverity { Info, Warning, Critical }
 
 public enum AlertState { Ok, Firing }
 
-public enum AlertEventKind { Fired, Resolved }
+public enum AlertEventKind { Fired, Resolved, Escalated }
 
 public enum DeliveryStatus
 {
@@ -37,11 +42,13 @@ public enum DeliveryStatus
     Failed,
     /// <summary>The rule had no (remaining) channels to notify.</summary>
     NoChannels,
+    /// <summary>Not sent because the rule notified recently (<see cref="AlertRule.RepeatSuppressMinutes"/>).</summary>
+    Suppressed,
 }
 
-public enum ChannelType { Webhook, Slack, Teams }
+public enum ChannelType { Webhook, Slack, Teams, Email }
 
-public enum IncidentStatus { Open, Acknowledged, Resolved }
+public enum IncidentStatus { Open, Acknowledged, Investigating, Resolved, Closed }
 
 public class NotificationChannel
 {
@@ -78,6 +85,11 @@ public class AlertRule
     public int WindowMinutes { get; set; } = 5;
     public bool Enabled { get; set; } = true;
     public List<Guid> ChannelIds { get; set; } = [];
+    /// <summary>After a notification, stay quiet about this rule for this long. 0 = always notify.</summary>
+    public int RepeatSuppressMinutes { get; set; }
+    /// <summary>If its incident is still unacknowledged after this long, notify <see cref="EscalationChannelIds"/> once. 0 = never.</summary>
+    public int EscalateAfterMinutes { get; set; }
+    public List<Guid> EscalationChannelIds { get; set; } = [];
 
     // Evaluator state.
     public AlertState State { get; set; } = AlertState.Ok;
@@ -129,4 +141,6 @@ public class Incident
     public DateTime? ResolvedAt { get; set; }
     /// <summary>Null when the incident resolved automatically because its rule recovered.</summary>
     public Guid? ResolvedByUserId { get; set; }
+    public Guid? AssignedToUserId { get; set; }
+    public DateTime? EscalatedAt { get; set; }
 }

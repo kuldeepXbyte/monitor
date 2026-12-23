@@ -487,6 +487,15 @@ opentelemetry-instrument python app.py`,
     code: `# Download once: https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar
 java -javaagent:opentelemetry-javaagent.jar -jar app.jar`,
   },
+  {
+    key: 'php',
+    label: 'PHP',
+    code: `pecl install opentelemetry   # then add extension=opentelemetry.so to php.ini
+composer require open-telemetry/sdk open-telemetry/exporter-otlp php-http/guzzle7-adapter
+# one package per framework you use, for example:
+composer require open-telemetry/opentelemetry-auto-laravel
+OTEL_PHP_AUTOLOAD_ENABLED=true php artisan serve`,
+  },
 ] as const
 
 function Snippet({ title, code }: { title: string; code: string }) {

@@ -1,3 +1,5 @@
+import { RevenueTab } from './Invoices'
+import { Tickets } from './SupportPage'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { Building2, Search, Users } from 'lucide-react'
@@ -62,6 +64,8 @@ export default function AdminPages() {
         <Route path="usage" element={<AdminPage title="Subscriptions & usage" subtitle="Plans, storage and platform usage."><UsageTab /></AdminPage>} />
         <Route path="system" element={<AdminPage title="System health" subtitle="Service health, workers, queues and maintenance controls."><SystemTab /></AdminPage>} />
         <Route path="announcements" element={<AdminPage title="Announcements" subtitle="Publish platform notices for customer organizations."><AnnouncementsTab /></AdminPage>} />
+        <Route path="revenue" element={<AdminPage title="Invoices & revenue" subtitle="Raise invoices, record payments and see what has been paid."><RevenueTab /></AdminPage>} />
+        <Route path="tickets" element={<AdminPage title="Support requests" subtitle="Answer customers' questions and billing requests."><Tickets staff /></AdminPage>} />
         <Route path="audit" element={<AdminPage title="Audit log" subtitle="Review platform-wide administrative activity."><AuditTab /></AdminPage>} />
         <Route path="*" element={<Navigate to="/admin" replace />} />
       </Routes>

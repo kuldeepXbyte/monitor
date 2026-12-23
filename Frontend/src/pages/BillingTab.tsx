@@ -1,4 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { canAdminister, useAuth } from '../store/auth'
+import { MyInvoices } from './Invoices'
 import { Badge, Card, ErrorState, Skeleton } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
 import type { Billing, PlanLimits } from '../lib/types'
@@ -29,6 +32,7 @@ const FEATURES: { label: string; key: keyof PlanLimits; unit?: string }[] = [
 
 /** The organization's plan, what it uses against that plan, and the plans on offer. Plans are assigned by dSecure staff after purchase. */
 export function BillingTab() {
+  const admin = canAdminister(useAuth((s) => s.user))
   const q = useQuery({ queryKey: ['billing'], queryFn: async () => (await api.get<Billing>('/billing')).data })
   if (q.isLoading) return <Skeleton className="h-48 w-full" />
   if (q.isError || !q.data) return <ErrorState message={errorMessage(q.error)} onRetry={() => void q.refetch()} />
@@ -77,13 +81,21 @@ export function BillingTab() {
       </div>
 
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4 text-[13px]">
-        <span className="text-muted">To buy or change a plan, contact us. Your plan is switched on as soon as we confirm it; no reinstall is needed.</span>
+        <span className="text-muted">To upgrade, downgrade or cancel, send us a billing request. Your plan is switched as soon as we confirm it; no reinstall is needed.</span>
+        <Link to="/support?new=billing" className="text-accent hover:underline">Request a plan change</Link>
         {b.contactUrl && /^(https?:\/\/|mailto:)/i.test(b.contactUrl) && (
           <a href={b.contactUrl} target="_blank" rel="noopener noreferrer" className="rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-fg hover:opacity-90">
             Contact sales
           </a>
         )}
       </Card>
+
+      {admin && (
+        <div>
+          <h2 className="mb-2 text-sm font-semibold">Invoices</h2>
+          <MyInvoices />
+        </div>
+      )}
     </div>
   )
 }

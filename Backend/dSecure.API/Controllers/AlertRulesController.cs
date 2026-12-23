@@ -73,7 +73,7 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
         if (rule is null) return NotFound();
 
         var now = DateTime.UtcNow;
-        foreach (var i in await db.Incidents.Where(i => i.RuleId == id && i.Status != IncidentStatus.Resolved).ToListAsync(ct))
+        foreach (var i in await db.Incidents.Where(i => i.RuleId == id && i.Status != IncidentStatus.Resolved && i.Status != IncidentStatus.Closed).ToListAsync(ct))
         { i.Status = IncidentStatus.Resolved; i.ResolvedAt = now; i.ResolvedByUserId = User.UserId(); }
         db.AlertRules.Remove(rule);
         audit.Record(orgId, AuditActions.AlertRuleDeleted, "alertrule", id.ToString(), rule.Name);
@@ -120,9 +120,16 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
                 return Bad("Host metric alerts support Avg or Max only.");
         }
 
+        if (r.Comparison == AlertComparison.AboveBaseline)
+        {
+            var countable = r.Signal is AlertSignal.LogCount or AlertSignal.TraceErrors;
+            var averaged = r.Signal is AlertSignal.Metric or AlertSignal.HostMetric or AlertSignal.TraceLatency && r.Aggregation == MetricAggregation.Avg;
+            if (!countable && !averaged) return Bad("'Above usual' works with log count, trace errors, and averages of metrics, host metrics or latency.");
+        }
+
         if (r.ApplicationId is { } appId && !await db.Applications.AnyAsync(a => a.Id == appId && a.OrganizationId == orgId && !a.IsArchived, ct))
             return Bad("Application not found.");
-        var channelIds = r.ChannelIds.Distinct().ToList();
+        var channelIds = r.ChannelIds.Concat(r.EscalationChannelIds).Distinct().ToList();
         if (channelIds.Count > 0 && await db.NotificationChannels.CountAsync(c => c.OrganizationId == orgId && channelIds.Contains(c.Id), ct) != channelIds.Count)
             return Bad("One or more notification channels were not found.");
         return null;
@@ -131,7 +138,10 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
     private static void Apply(AlertRule rule, AlertRuleRequest r)
     {
         rule.Name = r.Name.Trim();
-        rule.ApplicationId = r.ApplicationId;
+        rule.ApplicationId = r.Signal is AlertSignal.MonitorsDown or AlertSignal.CertificateExpiry ? null : r.ApplicationId;
+        rule.RepeatSuppressMinutes = r.RepeatSuppressMinutes;
+        rule.EscalateAfterMinutes = r.EscalateAfterMinutes;
+        rule.EscalationChannelIds = r.EscalationChannelIds.Distinct().ToList();
         rule.Signal = r.Signal;
         rule.Severity = r.Severity;
         // Only the parameters that belong to the signal are kept, so a rule never carries stale unrelated settings.
@@ -149,5 +159,6 @@ public sealed class AlertRulesController(AppDbContext db, IAuditLog audit, ILogg
     private static AlertRuleDto ToDto(AlertRule r) => new(
         r.Id, r.ApplicationId, r.Name, r.Signal, r.Severity, r.MetricName, r.Aggregation, r.MinLogLevel, r.SearchText, r.Comparison,
         r.Threshold, r.WindowMinutes, r.Enabled, r.ChannelIds, r.State, r.StateSince is { } s ? DateTime.SpecifyKind(s, DateTimeKind.Utc) : null,
-        r.LastEvaluatedAt is { } e ? DateTime.SpecifyKind(e, DateTimeKind.Utc) : null, r.LastValue, r.LastError, r.CreatedAt);
+        r.LastEvaluatedAt is { } e ? DateTime.SpecifyKind(e, DateTimeKind.Utc) : null, r.LastValue, r.LastError, r.CreatedAt,
+        r.RepeatSuppressMinutes, r.EscalateAfterMinutes, r.EscalationChannelIds);
 }

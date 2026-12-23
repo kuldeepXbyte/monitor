@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import clsx from 'clsx'
 import { Bell, Plus, Send, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Modal, PageHeader, Skeleton, selectClass, timeAgo } from '../components/ui'
 import { api, errorMessage } from '../lib/api'
 import { LIVE } from '../lib/live'
@@ -20,6 +21,7 @@ import {
   type ChannelType,
   type Incident,
   type IncidentStatus,
+  type Member,
   type MetricName,
   type NotificationChannel,
   type Paged,
@@ -46,7 +48,12 @@ export function describeRule(r: AlertRuleInput): string {
               ? 'Hosts not reporting'
               : r.signal === 'SecurityEvents'
                 ? `Security events (${r.metricName}+)`
-              : `${r.aggregation} request latency (ms)`
+              : r.signal === 'MonitorsDown'
+                ? 'Monitors down'
+                : r.signal === 'CertificateExpiry'
+                  ? 'Days until a certificate expires'
+                  : `${r.aggregation} request latency (ms)`
+  if (r.comparison === 'AboveBaseline') return `${what} is more than ${num(r.threshold)}% above usual (${r.windowMinutes} min)`
   const cmp = COMPARISONS.find((c) => c.value === r.comparison)?.label ?? r.comparison
   return `${what} ${cmp} ${num(r.threshold)} in ${r.windowMinutes} min`
 }
@@ -55,6 +62,7 @@ const toInput = (r: AlertRule): AlertRuleInput => ({
   name: r.name, applicationId: r.applicationId, signal: r.signal, severity: r.severity, metricName: r.metricName,
   aggregation: r.aggregation, minLogLevel: r.minLogLevel, searchText: r.searchText, comparison: r.comparison,
   threshold: r.threshold, windowMinutes: r.windowMinutes, enabled: r.enabled, channelIds: r.channelIds,
+  repeatSuppressMinutes: r.repeatSuppressMinutes, escalateAfterMinutes: r.escalateAfterMinutes, escalationChannelIds: r.escalationChannelIds,
 })
 
 const useRules = () => useQuery({ queryKey: ['alert-rules'], queryFn: async () => (await api.get<AlertRule[]>('/alert-rules')).data, meta: LIVE})
@@ -173,6 +181,7 @@ function RulesTab() {
 const blankRule = (): AlertRuleInput => ({
   name: '', applicationId: null, signal: 'LogCount', severity: 'Warning', metricName: null, aggregation: 'Avg', minLogLevel: 'Error',
   searchText: null, comparison: 'GreaterOrEqual', threshold: 5, windowMinutes: 5, enabled: true, channelIds: [],
+  repeatSuppressMinutes: 0, escalateAfterMinutes: 0, escalationChannelIds: [],
 })
 
 function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Application[]; onClose: () => void }) {
@@ -208,9 +217,10 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
       ...p, signal,
       metricName: signal === 'HostMetric' ? (HOST_METRICS.some((m) => m.value === p.metricName) ? p.metricName : 'cpu') : signal === 'Metric' ? p.metricName : signal === 'SecurityEvents' ? 'High' : null,
       aggregation: signal === 'HostMetric' && !['Avg', 'Max'].includes(p.aggregation) ? 'Avg' : p.aggregation,
-      comparison: signal === 'HostsDown' ? 'GreaterThan' : signal === 'SecurityEvents' ? 'GreaterOrEqual' : p.comparison,
+      comparison: signal === 'HostsDown' || signal === 'MonitorsDown' ? 'GreaterThan' : signal === 'SecurityEvents' ? 'GreaterOrEqual' : signal === 'CertificateExpiry' ? 'LessThan' : p.comparison,
     }))
-    if (signal === 'HostsDown') setThreshold('0')
+    if (signal === 'HostsDown' || signal === 'MonitorsDown') setThreshold('0')
+    if (signal === 'CertificateExpiry') setThreshold('14')
     if (signal === 'SecurityEvents') setThreshold('1')
     if (signal === 'HostMetric' && !rule) setThreshold('90')
   }
@@ -280,6 +290,7 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
         {f.signal === 'HostsDown' && (
           <p className="text-xs text-muted">Fires when more than the threshold number of hosts have sent nothing for the time window below (use 0 to alert on any silent host).</p>
         )}
+        {(f.signal === 'MonitorsDown' || f.signal === 'CertificateExpiry') && <p className="text-xs text-muted">Checks all your uptime monitors; the application choice does not apply.</p>}
         {f.signal === 'TraceLatency' && <AggSelect value={f.aggregation} onChange={(v) => set('aggregation', v)} options={['Avg', 'Max']} />}
 
         <div className="grid grid-cols-3 gap-3">
@@ -315,6 +326,23 @@ function RuleModal({ rule, apps, onClose }: { rule: AlertRule | null; apps: Appl
             </div>
           )}
         </fieldset>
+
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Repeat at most every (minutes, 0 = off)" type="number" min={0} max={10080} value={f.repeatSuppressMinutes} onChange={(e) => set('repeatSuppressMinutes', Number(e.target.value))} />
+          <Field label="Escalate if unacknowledged after (min, 0 = off)" type="number" min={0} max={10080} value={f.escalateAfterMinutes} onChange={(e) => set('escalateAfterMinutes', Number(e.target.value))} />
+        </div>
+        {f.escalateAfterMinutes > 0 && (
+          <fieldset>
+            <legend className="mb-1 text-xs font-medium text-muted">Escalate to</legend>
+            {channels.data?.map((c) => (
+              <label key={c.id} className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" checked={f.escalationChannelIds.includes(c.id)}
+                  onChange={() => set('escalationChannelIds', f.escalationChannelIds.includes(c.id) ? f.escalationChannelIds.filter((x) => x !== c.id) : [...f.escalationChannelIds, c.id])} />
+                {c.name} <span className="text-xs text-muted">({c.type})</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
 
         {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
         <div className="flex justify-end gap-2 pt-1">
@@ -360,7 +388,7 @@ function EventsTab() {
               <tr key={e.id} className="border-b border-line last:border-0 align-top">
                 <td className="whitespace-nowrap px-4 py-2.5 text-muted" title={new Date(e.timestamp).toLocaleString()}>{timeAgo(e.timestamp)}</td>
                 <td className="px-4 py-2.5 font-medium">{e.ruleName}</td>
-                <td className="px-4 py-2.5"><Badge tone={e.kind === 'Fired' ? sevTone(e.severity) : 'green'}>{e.kind === 'Fired' ? 'Fired' : 'Resolved'}</Badge></td>
+                <td className="px-4 py-2.5"><Badge tone={e.kind === 'Resolved' ? 'green' : sevTone(e.severity)}>{e.kind}</Badge></td>
                 <td className="px-4 py-2.5 text-muted">{e.message}</td>
                 <td className="px-4 py-2.5">
                   <Badge tone={tone(e.deliveryStatus)}>{e.deliveryStatus === 'NoChannels' ? 'No channels' : e.deliveryStatus}</Badge>
@@ -381,6 +409,7 @@ const CHANNEL_HINT: Record<ChannelType, string> = {
   Webhook: 'Receives a JSON POST with the alert details.',
   Slack: 'A Slack incoming-webhook URL.',
   Teams: 'A Microsoft Teams incoming-webhook URL that accepts a simple {"text": …} message.',
+  Email: 'Email addresses of organization members, separated by commas.',
 }
 
 function ChannelsTab() {
@@ -454,11 +483,11 @@ function ChannelModal({ onClose }: { onClose: () => void }) {
         <div>
           <label htmlFor="c-type" className="mb-1 block text-xs font-medium text-muted">Type</label>
           <select id="c-type" className={clsx(selectClass, 'w-full')} value={type} onChange={(e) => setType(e.target.value as ChannelType)}>
-            {(['Slack', 'Teams', 'Webhook'] as ChannelType[]).map((t) => <option key={t}>{t}</option>)}
+            {(['Email', 'Slack', 'Teams', 'Webhook'] as ChannelType[]).map((t) => <option key={t}>{t}</option>)}
           </select>
           <p className="mt-1 text-xs text-muted">{CHANNEL_HINT[type]}</p>
         </div>
-        <Field label="Webhook URL" type="password" autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
+        <Field label={type === 'Email' ? 'Recipients' : 'Webhook URL'} type={type === 'Email' ? 'text' : 'password'} autoComplete="off" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={type === 'Email' ? 'you@company.com, teammate@company.com' : 'https://…'} />
         {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>Cancel</Button>
@@ -471,7 +500,7 @@ function ChannelModal({ onClose }: { onClose: () => void }) {
 
 // ====================================================================== Incidents page
 
-const statusTone = (s: IncidentStatus) => (s === 'Open' ? 'red' : s === 'Acknowledged' ? 'amber' : 'green')
+const statusTone = (s: IncidentStatus) => (s === 'Open' ? 'red' : s === 'Acknowledged' || s === 'Investigating' ? 'amber' : s === 'Closed' ? 'neutral' : 'green')
 
 export function IncidentsPage() {
   const writable = canWrite(useAuth((s) => s.user))
@@ -483,7 +512,13 @@ export function IncidentsPage() {
     meta: LIVE,
   })
   const act = useMutation({
-    mutationFn: async (v: { id: string; action: 'acknowledge' | 'resolve' }) => api.post(`/incidents/${v.id}/${v.action}`),
+    mutationFn: async (v: { id: string; action: 'acknowledge' | 'investigate' | 'resolve' | 'close' }) => api.post(`/incidents/${v.id}/${v.action}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['incidents'] }),
+    onError: (e) => toast.error(errorMessage(e)),
+  })
+  const members = useQuery({ queryKey: ['members'], queryFn: async () => (await api.get<Member[]>('/members')).data })
+  const assign = useMutation({
+    mutationFn: async (v: { id: string; userId: string | null }) => api.put(`/incidents/${v.id}/assignee`, { userId: v.userId }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['incidents'] }),
     onError: (e) => toast.error(errorMessage(e)),
   })
@@ -496,7 +531,7 @@ export function IncidentsPage() {
         actions={
           <select aria-label="Status" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value as IncidentStatus | '')}>
             <option value="">All statuses</option>
-            <option>Open</option><option>Acknowledged</option><option>Resolved</option>
+            <option>Open</option><option>Acknowledged</option><option>Investigating</option><option>Resolved</option><option>Closed</option>
           </select>
         }
       />
@@ -510,7 +545,7 @@ export function IncidentsPage() {
         ) : (
           <table className="w-full text-[13px]">
             <thead className="border-b border-line text-left text-xs text-muted">
-              <tr><th className="px-4 py-2">Incident</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Started</th><th className="px-4 py-2">Resolved</th><th className="px-4 py-2" /></tr>
+              <tr><th className="px-4 py-2">Incident</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Started</th><th className="px-4 py-2">Resolved</th><th className="px-4 py-2">Assigned to</th><th className="px-4 py-2" /></tr>
             </thead>
             <tbody>
               {incidents.data.items.map((i) => (
@@ -519,13 +554,26 @@ export function IncidentsPage() {
                   <td className="px-4 py-2.5"><Badge tone={statusTone(i.status)}>{i.status}</Badge></td>
                   <td className="px-4 py-2.5 text-muted" title={new Date(i.startedAt).toLocaleString()}>{timeAgo(i.startedAt)}</td>
                   <td className="px-4 py-2.5 text-muted">{i.resolvedAt ? `${timeAgo(i.resolvedAt)}${i.autoResolved ? ' (auto)' : ''}` : '—'}</td>
+                  <td className="px-4 py-2.5">
+                    {writable ? (
+                      <select aria-label={`Assignee of ${i.title}`} className={selectClass} value={i.assignedToUserId ?? ''} onChange={(e) => assign.mutate({ id: i.id, userId: e.target.value || null })}>
+                        <option value="">Nobody</option>
+                        {members.data?.map((m) => <option key={m.userId} value={m.userId}>{m.displayName}</option>)}
+                      </select>
+                    ) : (members.data?.find((m) => m.userId === i.assignedToUserId)?.displayName ?? '—')}
+                  </td>
                   <td className="px-4 py-2.5 text-right">
-                    {writable && i.status !== 'Resolved' && (
-                      <div className="flex justify-end gap-1.5">
-                        {i.status === 'Open' && <Button onClick={() => act.mutate({ id: i.id, action: 'acknowledge' })}>Acknowledge</Button>}
-                        <Button onClick={() => { if (confirm(`Mark “${i.title}” as resolved?`)) act.mutate({ id: i.id, action: 'resolve' }) }}>Resolve</Button>
-                      </div>
-                    )}
+                    <div className="flex justify-end gap-1.5">
+                      <Link className="self-center text-xs text-accent hover:underline" to={`/assistant?incident=${i.id}`}>Explain</Link>
+                      {writable && i.status !== 'Resolved' && i.status !== 'Closed' && (
+                        <>
+                          {i.status === 'Open' && <Button onClick={() => act.mutate({ id: i.id, action: 'acknowledge' })}>Acknowledge</Button>}
+                          {i.status !== 'Investigating' && <Button onClick={() => act.mutate({ id: i.id, action: 'investigate' })}>Investigate</Button>}
+                          <Button onClick={() => { if (confirm(`Mark “${i.title}” as resolved?`)) act.mutate({ id: i.id, action: 'resolve' }) }}>Resolve</Button>
+                        </>
+                      )}
+                      {writable && i.status === 'Resolved' && <Button onClick={() => act.mutate({ id: i.id, action: 'close' })}>Close</Button>}
+                    </div>
                   </td>
                 </tr>
               ))}

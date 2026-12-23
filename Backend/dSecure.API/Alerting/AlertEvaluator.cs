@@ -11,7 +11,7 @@ namespace dSecure.API.Alerting;
 /// pending notifications. The whole cycle runs in one transaction holding a Postgres advisory lock, so with several
 /// API instances only one evaluates at a time and no event is delivered twice by concurrent instances.
 /// </summary>
-public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender, ILogger<AlertEvaluator> log)
+public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender, Email.IEmailService email, ILogger<AlertEvaluator> log)
 {
     public const int MaxAttempts = 5;
     private const int MaxDeliveriesPerCycle = 50;
@@ -44,6 +44,9 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
         }
         await db.SaveChangesAsync(ct);
 
+        await EscalateAsync(now, ct);
+        await db.SaveChangesAsync(ct);
+
         await DeliverPendingAsync(ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -54,7 +57,9 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
 
     private async Task EvaluateAsync(AlertRule rule, DateTime now, CancellationToken ct)
     {
-        var value = await ComputeValueAsync(rule, now, ct);
+        var from = now.AddMinutes(-rule.WindowMinutes);
+        var value = await ComputeValueAsync(rule, from, now, ct);
+        if (value is not null && rule.Comparison == AlertComparison.AboveBaseline) value = await PercentAboveUsualAsync(rule, value.Value, from, ct);
         rule.LastEvaluatedAt = now;
         rule.LastValue = value;
         rule.LastError = null;
@@ -70,20 +75,35 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
         AlertComparison.GreaterThan => value > threshold,
         AlertComparison.GreaterOrEqual => value >= threshold,
         AlertComparison.LessThan => value < threshold,
+        AlertComparison.AboveBaseline => value > threshold,
         _ => throw new ArgumentOutOfRangeException(nameof(c), c, "Unknown comparison."),
     };
 
-    private async Task<double?> ComputeValueAsync(AlertRule rule, DateTime now, CancellationToken ct)
+    private const int BaselineWindows = 24;
+
+    /// <summary>How far the value is above the usual level of the 24 windows before this one.</summary>
+    private async Task<double?> PercentAboveUsualAsync(AlertRule rule, double current, DateTime from, CancellationToken ct)
+    {
+        var usual = await ComputeValueAsync(rule, from.AddMinutes(-rule.WindowMinutes * BaselineWindows), from, ct);
+        if (rule.Signal is AlertSignal.LogCount or AlertSignal.TraceErrors)
+        {
+            // Counts over 24 windows become a per-window average; below one, a single event would look like a huge jump.
+            var perWindow = Math.Max(1, (usual ?? 0) / BaselineWindows);
+            return (current - perWindow) / perWindow * 100;
+        }
+        return usual is > 0 ? (current - usual.Value) / usual.Value * 100 : null;
+    }
+
+    private async Task<double?> ComputeValueAsync(AlertRule rule, DateTime from, DateTime to, CancellationToken ct)
     {
         var org = rule.OrganizationId; // every query below is scoped to the rule's organization
-        var from = now.AddMinutes(-rule.WindowMinutes);
         var app = rule.ApplicationId;
 
         switch (rule.Signal)
         {
             case AlertSignal.LogCount:
             {
-                var q = db.Logs.Where(l => l.OrganizationId == org && l.Timestamp >= from);
+                var q = db.Logs.Where(l => l.OrganizationId == org && l.Timestamp >= from && l.Timestamp <= to);
                 if (app is not null) q = q.Where(l => l.ApplicationId == app);
                 if (rule.MinLogLevel is { } min) q = q.Where(l => l.Level >= min);
                 if (!string.IsNullOrWhiteSpace(rule.SearchText))
@@ -92,25 +112,25 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
             }
             case AlertSignal.TraceErrors:
             {
-                var q = db.Spans.Where(s => s.OrganizationId == org && s.StartTime >= from && s.StatusCode == 2);
+                var q = db.Spans.Where(s => s.OrganizationId == org && s.StartTime >= from && s.StartTime <= to && s.StatusCode == 2);
                 if (app is not null) q = q.Where(s => s.ApplicationId == app);
                 return await q.Select(s => s.TraceId).Distinct().CountAsync(ct);
             }
             case AlertSignal.Metric:
             {
-                var q = db.MetricPoints.Where(p => p.OrganizationId == org && p.Name == rule.MetricName && p.Timestamp >= from);
+                var q = db.MetricPoints.Where(p => p.OrganizationId == org && p.Name == rule.MetricName && p.Timestamp >= from && p.Timestamp <= to);
                 if (app is not null) q = q.Where(p => p.ApplicationId == app);
                 return await Aggregate(q.Select(p => p.Value), rule.Aggregation, ct);
             }
             case AlertSignal.TraceLatency:
             {
-                var q = db.Spans.Where(s => s.OrganizationId == org && s.StartTime >= from && s.ParentSpanId == null);
+                var q = db.Spans.Where(s => s.OrganizationId == org && s.StartTime >= from && s.StartTime <= to && s.ParentSpanId == null);
                 if (app is not null) q = q.Where(s => s.ApplicationId == app);
                 return await Aggregate(q.Select(s => s.DurationMs), rule.Aggregation, ct);
             }
             case AlertSignal.HostMetric:
             {
-                var q = db.InfraSamples.Where(s => s.OrganizationId == org && s.Timestamp >= from);
+                var q = db.InfraSamples.Where(s => s.OrganizationId == org && s.Timestamp >= from && s.Timestamp <= to);
                 if (app is not null) q = q.Where(s => db.InfraHosts.Any(h => h.Id == s.HostId && h.ApplicationId == app));
                 IQueryable<double> values = rule.MetricName switch
                 {
@@ -138,6 +158,13 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
                 var q = db.SecurityEvents.Where(e => e.OrganizationId == org && e.LastSeen >= from && e.Status == SecurityEventStatus.Open && severities.Contains(e.Severity));
                 if (app is not null) q = q.Where(e => e.ApplicationId == app);
                 return await q.CountAsync(ct);
+            }
+            case AlertSignal.MonitorsDown:
+                return await db.Monitors.CountAsync(m => m.OrganizationId == org && m.Enabled && m.Status == MonitorStatus.Down, ct);
+            case AlertSignal.CertificateExpiry:
+            {
+                var soonest = await db.Monitors.Where(m => m.OrganizationId == org && m.Enabled && m.CertExpiresAt != null).MinAsync(m => m.CertExpiresAt, ct);
+                return soonest is null ? null : Math.Floor((soonest.Value - to).TotalDays);
             }
             default:
                 throw new ArgumentOutOfRangeException(nameof(rule), rule.Signal, "Unknown alert signal.");
@@ -170,13 +197,20 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
         rule.State = AlertState.Firing;
         rule.StateSince = now;
 
-        var incident = await db.Incidents.FirstOrDefaultAsync(i => i.RuleId == rule.Id && i.Status != IncidentStatus.Resolved, ct);
+        var incident = await db.Incidents.FirstOrDefaultAsync(i => i.RuleId == rule.Id && i.Status != IncidentStatus.Resolved && i.Status != IncidentStatus.Closed, ct);
         if (incident is null)
         {
             incident = new Incident { OrganizationId = rule.OrganizationId, RuleId = rule.Id, Title = rule.Name, Severity = rule.Severity, StartedAt = now };
             db.Incidents.Add(incident);
         }
-        db.AlertEvents.Add(NewEvent(rule, AlertEventKind.Fired, value, now, incident.Id));
+        var fired = NewEvent(rule, AlertEventKind.Fired, value, now, incident.Id);
+        if (rule.RepeatSuppressMinutes > 0)
+        {
+            var since = now.AddMinutes(-rule.RepeatSuppressMinutes);
+            if (await db.AlertEvents.AnyAsync(e => e.RuleId == rule.Id && e.Kind == AlertEventKind.Fired && e.DeliveryStatus != DeliveryStatus.Suppressed && e.Timestamp >= since, ct))
+                fired.DeliveryStatus = DeliveryStatus.Suppressed;
+        }
+        db.AlertEvents.Add(fired);
         log.LogInformation("Alert rule {RuleId} fired (value {Value})", rule.Id, value);
     }
 
@@ -185,9 +219,13 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
         rule.State = AlertState.Ok;
         rule.StateSince = now;
 
-        var open = await db.Incidents.Where(i => i.RuleId == rule.Id && i.Status != IncidentStatus.Resolved).ToListAsync(ct);
+        var open = await db.Incidents.Where(i => i.RuleId == rule.Id && i.Status != IncidentStatus.Resolved && i.Status != IncidentStatus.Closed).ToListAsync(ct);
         foreach (var i in open) { i.Status = IncidentStatus.Resolved; i.ResolvedAt = now; }
-        db.AlertEvents.Add(NewEvent(rule, AlertEventKind.Resolved, value, now, open.FirstOrDefault()?.Id));
+        var resolved = NewEvent(rule, AlertEventKind.Resolved, value, now, open.FirstOrDefault()?.Id);
+        // Nobody was told it fired, so nobody needs to hear that it recovered.
+        var lastFired = await db.AlertEvents.Where(e => e.RuleId == rule.Id && e.Kind == AlertEventKind.Fired).OrderByDescending(e => e.Id).FirstOrDefaultAsync(ct);
+        if (lastFired?.DeliveryStatus == DeliveryStatus.Suppressed) resolved.DeliveryStatus = DeliveryStatus.Suppressed;
+        db.AlertEvents.Add(resolved);
         log.LogInformation("Alert rule {RuleId} resolved (value {Value})", rule.Id, value);
     }
 
@@ -217,12 +255,35 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
             AlertSignal.TraceLatency => $"{r.Aggregation} root span duration (ms)",
             AlertSignal.HostMetric => $"{r.Aggregation} host {r.MetricName} ({(r.MetricName == "load" ? "load average" : "%")})",
             AlertSignal.HostsDown => "Hosts not reporting",
+            AlertSignal.MonitorsDown => "Monitors down",
+            AlertSignal.CertificateExpiry => "Days until a certificate expires",
             AlertSignal.SecurityEvents => $"Security events ({r.MetricName}+)",
             _ => r.Signal.ToString(),
         };
-        var op = r.Comparison switch { AlertComparison.GreaterThan => ">", AlertComparison.GreaterOrEqual => ">=", _ => "<" };
         var n = (double x) => x.ToString("0.##", CultureInfo.InvariantCulture);
+        if (r.Comparison == AlertComparison.AboveBaseline)
+            return $"{what} is {n(value)}% above usual (alert when more than {n(r.Threshold)}% above) over the last {r.WindowMinutes} min";
+        var op = r.Comparison switch { AlertComparison.GreaterThan => ">", AlertComparison.GreaterOrEqual => ">=", _ => "<" };
         return $"{what} = {n(value)} (alert when {op} {n(r.Threshold)}) over the last {r.WindowMinutes} min";
+    }
+
+    /// <summary>An incident nobody has picked up in time is sent once to the rule's escalation channels.</summary>
+    private async Task EscalateAsync(DateTime now, CancellationToken ct)
+    {
+        var rules = await db.AlertRules.Where(r => r.Enabled && r.EscalateAfterMinutes > 0).ToListAsync(ct);
+        foreach (var rule in rules.Where(r => r.EscalationChannelIds.Count > 0))
+        {
+            var before = now.AddMinutes(-rule.EscalateAfterMinutes);
+            foreach (var i in await db.Incidents.Where(i => i.RuleId == rule.Id && i.Status == IncidentStatus.Open && i.EscalatedAt == null && i.StartedAt <= before).ToListAsync(ct))
+            {
+                i.EscalatedAt = now;
+                var ev = NewEvent(rule, AlertEventKind.Escalated, rule.LastValue ?? 0, now, i.Id);
+                ev.Message = $"Not acknowledged after {rule.EscalateAfterMinutes} min: {i.Title}";
+                ev.ChannelIds = [.. rule.EscalationChannelIds];
+                ev.DeliveryStatus = DeliveryStatus.Pending;
+                db.AlertEvents.Add(ev);
+            }
+        }
     }
 
     // ---------- delivery ----------
@@ -251,7 +312,14 @@ public sealed partial class AlertEvaluator(AppDbContext db, WebhookSender sender
             }
 
         var outcomes = new System.Collections.Concurrent.ConcurrentBag<Outcome>();
-        await Parallel.ForEachAsync(attempts, new ParallelOptions { MaxDegreeOfParallelism = DeliveryParallelism, CancellationToken = ct }, async (a, token) =>
+        // Email goes into the outbox of this same transaction (one DbContext, so one at a time); the email worker sends it.
+        foreach (var a in attempts.Where(a => a.Channel.Type == ChannelType.Email))
+        {
+            var queued = await EmailChannel.EnqueueAsync(db, email, sender, a.Channel, $"[{a.Event.Kind}] {a.Event.RuleName}", a.Event.Message, ct);
+            outcomes.Add(new Outcome(a.Event, a.Channel.Id, queued > 0 ? null : $"{a.Channel.Name}: none of its recipients is still a member."));
+        }
+
+        await Parallel.ForEachAsync(attempts.Where(a => a.Channel.Type != ChannelType.Email), new ParallelOptions { MaxDegreeOfParallelism = DeliveryParallelism, CancellationToken = ct }, async (a, token) =>
         {
             try { await sender.SendAsync(a.Channel, a.Event, token); outcomes.Add(new Outcome(a.Event, a.Channel.Id, null)); }
             catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)

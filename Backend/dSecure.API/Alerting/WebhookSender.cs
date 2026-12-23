@@ -15,6 +15,7 @@ public sealed class WebhookSender(IHttpClientFactory httpFactory, IDataProtectio
     private readonly IDataProtector _protector = dataProtection.CreateProtector(ProtectorPurpose);
 
     public string Protect(string url) => _protector.Protect(url);
+    public string Unprotect(string value) => _protector.Unprotect(value);
 
     public async Task SendAsync(NotificationChannel channel, AlertEvent ev, CancellationToken ct)
     {
@@ -37,12 +38,12 @@ public sealed class WebhookSender(IHttpClientFactory httpFactory, IDataProtectio
 
     internal static object Payload(ChannelType type, AlertEvent ev, string? publicUrl)
     {
-        var state = ev.Kind == AlertEventKind.Fired ? "FIRING" : "RESOLVED";
+        var state = ev.Kind switch { AlertEventKind.Fired => "FIRING", AlertEventKind.Escalated => "ESCALATED", _ => "RESOLVED" };
         var text = $"[{state}] [{ev.Severity}] {ev.RuleName}: {ev.Message}" + (string.IsNullOrWhiteSpace(publicUrl) ? "" : $" {publicUrl.TrimEnd('/')}/incidents");
         if (type is ChannelType.Slack or ChannelType.Teams) return new { text };
         return new
         {
-            @event = ev.Kind == AlertEventKind.Fired ? "alert.fired" : "alert.resolved",
+            @event = "alert." + ev.Kind.ToString().ToLowerInvariant(),
             ruleId = ev.RuleId, ruleName = ev.RuleName, severity = ev.Severity.ToString(),
             value = ev.Value, threshold = ev.Threshold, message = ev.Message,
             incidentId = ev.IncidentId, timestamp = DateTime.SpecifyKind(ev.Timestamp, DateTimeKind.Utc),

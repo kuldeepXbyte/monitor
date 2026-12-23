@@ -30,6 +30,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
     public DbSet<ThreatIndicator> ThreatIndicators => Set<ThreatIndicator>();
+    public DbSet<UptimeMonitor> Monitors => Set<UptimeMonitor>();
+    public DbSet<VulnerabilityFinding> VulnerabilityFindings => Set<VulnerabilityFinding>();
+    public DbSet<DependencyManifest> DependencyManifests => Set<DependencyManifest>();
+    public DbSet<Dashboard> Dashboards => Set<Dashboard>();
+    public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<TicketMessage> TicketMessages => Set<TicketMessage>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<MonitorResult> MonitorResults => Set<MonitorResult>();
     public DbSet<AlertRule> AlertRules => Set<AlertRule>();
     public DbSet<AlertEvent> AlertEvents => Set<AlertEvent>();
     public DbSet<Incident> Incidents => Set<Incident>();
@@ -44,6 +53,113 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Name).HasMaxLength(120).IsRequired();
             e.Property(x => x.SuspendedReason).HasMaxLength(500);
             e.Property(x => x.Plan).HasConversion<string>().HasMaxLength(20);
+        });
+
+        b.Entity<Dashboard>(e =>
+        {
+            e.ToTable("dashboards");
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.WidgetsJson).HasColumnType("jsonb");
+            e.HasIndex(x => x.OrganizationId);
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ReportSchedule>(e =>
+        {
+            e.ToTable("report_schedules");
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Frequency).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Recipients).HasMaxLength(2000);
+            e.HasIndex(x => x.NextRunAt);
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<SupportTicket>(e =>
+        {
+            e.ToTable("support_tickets");
+            e.Property(x => x.Subject).HasMaxLength(150).IsRequired();
+            e.Property(x => x.CreatedByEmail).HasMaxLength(256);
+            e.Property(x => x.Category).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.OrganizationId, x.UpdatedAt });
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<TicketMessage>(e =>
+        {
+            e.ToTable("ticket_messages");
+            e.Property(x => x.AuthorEmail).HasMaxLength(256);
+            e.Property(x => x.Body).HasMaxLength(4000).IsRequired();
+            e.HasIndex(x => x.TicketId);
+            e.HasOne<SupportTicket>().WithMany().HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Invoice>(e =>
+        {
+            e.ToTable("invoices");
+            e.Ignore(x => x.Total);
+            e.Property(x => x.Number).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.Currency).HasMaxLength(3);
+            e.Property(x => x.Amount).HasPrecision(14, 2);
+            e.Property(x => x.TaxPercent).HasPrecision(5, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasIndex(x => x.OrganizationId);
+            // Restrict: deleting a customer must not silently destroy financial records.
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<VulnerabilityFinding>(e =>
+        {
+            e.ToTable("vulnerability_findings");
+            e.Property(x => x.Source).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Severity).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.SourceName).HasMaxLength(200);
+            e.Property(x => x.Fingerprint).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Detail).HasMaxLength(1000);
+            e.Property(x => x.Remediation).HasMaxLength(500);
+            e.HasIndex(x => new { x.OrganizationId, x.Source, x.SourceId, x.Fingerprint }).IsUnique();
+            e.HasIndex(x => new { x.OrganizationId, x.Status });
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<DependencyManifest>(e =>
+        {
+            e.ToTable("dependency_manifests");
+            e.Property(x => x.FileName).HasMaxLength(200).IsRequired();
+            e.Property(x => x.PackagesJson).HasColumnType("jsonb");
+            e.Property(x => x.ScanError).HasMaxLength(300);
+            e.HasIndex(x => new { x.OrganizationId, x.ApplicationId, x.FileName }).IsUnique();
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Application>().WithMany().HasForeignKey(x => x.ApplicationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<UptimeMonitor>(e =>
+        {
+            e.ToTable("monitors");
+            e.Property(x => x.Name).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Target).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Keyword).HasMaxLength(200);
+            e.Property(x => x.LastError).HasMaxLength(300);
+            e.Property(x => x.CertIssuer).HasMaxLength(300);
+            e.Property(x => x.DnsAnswer).HasMaxLength(1000);
+            e.HasIndex(x => x.OrganizationId);
+            e.HasIndex(x => x.NextCheckAt);
+            e.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<MonitorResult>(e =>
+        {
+            e.ToTable("monitor_results");
+            e.Property(x => x.Error).HasMaxLength(300);
+            e.HasIndex(x => new { x.MonitorId, x.Timestamp });
+            e.HasIndex(x => new { x.OrganizationId, x.Timestamp });
+            e.HasOne<UptimeMonitor>().WithMany().HasForeignKey(x => x.MonitorId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<SecurityEvent>(e =>

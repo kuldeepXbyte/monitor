@@ -13,6 +13,8 @@ public static class PlatformActions
     public const string OrgSuspended = "org.suspended";
     public const string OrgUnsuspended = "org.unsuspended";
     public const string OrgLimitsChanged = "org.limits_changed";
+    public const string InvoiceRaised = "invoice.raised";
+    public const string InvoiceStatusChanged = "invoice.status_changed";
     public const string OrgPlanChanged = "org.plan_changed";
     public const string OrgCreated = "org.created";
     public const string OrgEdited = "org.edited";

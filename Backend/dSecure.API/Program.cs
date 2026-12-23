@@ -11,6 +11,10 @@ using dSecure.API.Accounts;
 using dSecure.API.Admin;
 using dSecure.API.Alerting;
 using dSecure.API.Email;
+using dSecure.API.Monitoring;
+using dSecure.API.Vulnerabilities;
+using dSecure.API.Ai;
+using dSecure.API.Reports;
 using dSecure.API.Retention;
 using dSecure.API.Security;
 using dSecure.API.SecurityMonitoring;
@@ -54,6 +58,25 @@ builder.Services.AddHttpClient(WebhookSender.ClientName, c => c.Timeout = TimeSp
 builder.Services.AddSingleton<WebhookSender>();
 builder.Services.AddScoped<AlertEvaluator>();
 builder.Services.AddHostedService<AlertWorker>();
+
+// ---------- Uptime monitoring ----------
+builder.Services.Configure<MonitoringOptions>(builder.Configuration.GetSection(MonitoringOptions.Section));
+builder.Services.AddScoped<MonitorRunner>();
+builder.Services.AddHostedService<MonitorWorker>();
+
+// ---------- Vulnerability management ----------
+builder.Services.Configure<VulnerabilityOptions>(builder.Configuration.GetSection(VulnerabilityOptions.Section));
+builder.Services.AddHttpClient(DependencyScanner.ClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddScoped<DependencyScanner>();
+builder.Services.AddHostedService<VulnerabilityWorker>();
+
+// ---------- Reports and assistant ----------
+builder.Services.AddScoped<ReportBuilder>();
+builder.Services.AddScoped<ReportProcessor>();
+builder.Services.AddHostedService<ReportWorker>();
+builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.Section));
+builder.Services.AddScoped<ContextBuilder>();
+builder.Services.AddSingleton<IAssistantModel, ClaudeAssistantModel>();
 
 // ---------- Security monitoring ----------
 builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.Section));
@@ -131,6 +154,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:AuthPerMinute", 20), Window = TimeSpan.FromMinutes(1) }));
+    // Assistant questions cost money: per user.
+    o.AddPolicy("ai", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.User.FindFirst(Claims.UserId)?.Value ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("RateLimit:AiPerMinute", 6), Window = TimeSpan.FromMinutes(1) }));
     // Per API key (hashed so the raw key is never held as a dictionary key).
     o.AddPolicy("ingest", ctx => RateLimitPartition.GetFixedWindowLimiter(
         TokenService.Sha256Hex(ctx.Request.Headers[ApiKeys.HeaderName].ToString() is { Length: > 0 } k ? k : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown"),

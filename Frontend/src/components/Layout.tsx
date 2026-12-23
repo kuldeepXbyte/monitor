@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { Activity, Bell, Gauge, HardDrive, GitBranch, Shield, ShieldAlert, LayoutDashboard, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Server, Settings, Sun, Users, CreditCard, Megaphone, HeartPulse, ClipboardList, X } from 'lucide-react'
+import { Activity, BookOpen, Bell, Gauge, HardDrive, GitBranch, Shield, ShieldAlert, LayoutDashboard, LogOut, Menu, Monitor, Moon, PanelLeftClose, PanelLeftOpen, ScrollText, Server, Settings, Sun, Users, CreditCard, Megaphone, HeartPulse, ClipboardList, X, Radar, Bug, LayoutGrid, FileText, Sparkles, LifeBuoy, Receipt } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
@@ -19,6 +19,8 @@ const NAV = [
       { to: '/applications', label: 'Applications', icon: Server, end: false },
       { to: '/apm', label: 'APM', icon: Gauge, end: false },
       { to: '/infrastructure', label: 'Infrastructure', icon: HardDrive, end: false },
+      { to: '/monitors', label: 'Uptime', icon: Radar, end: false },
+      { to: '/dashboards', label: 'Dashboards', icon: LayoutGrid, end: false },
     ],
   },
   {
@@ -33,11 +35,20 @@ const NAV = [
     title: 'Respond',
     items: [
       { to: '/security', label: 'Security', icon: Shield, end: false },
+      { to: '/vulnerabilities', label: 'Vulnerabilities', icon: Bug, end: false },
       { to: '/alerts', label: 'Alerts', icon: Bell, end: false },
       { to: '/incidents', label: 'Incidents', icon: ShieldAlert, end: false },
     ],
   },
-  { title: 'Workspace', items: [{ to: '/settings', label: 'Settings', icon: Settings, end: false }] },
+  {
+    title: 'Workspace',
+    items: [
+      { to: '/assistant', label: 'Assistant', icon: Sparkles, end: false },
+      { to: '/reports', label: 'Reports', icon: FileText, end: false },
+      { to: '/support', label: 'Support', icon: LifeBuoy, end: false },
+      { to: '/settings', label: 'Settings', icon: Settings, end: false },
+    ],
+  },
 ]
 
 const THEMES: { value: Theme; icon: typeof Sun; label: string }[] = [
@@ -54,11 +65,33 @@ const PLATFORM_ADMIN_NAV = [
       { to: '/admin/customers', label: 'Customers & Users', icon: Users, end: false },
       { to: '/admin/usage', label: 'Subscriptions & Usage', icon: CreditCard, end: false },
       { to: '/admin/system', label: 'System Health', icon: HeartPulse, end: false },
+      { to: '/admin/revenue', label: 'Invoices & revenue', icon: Receipt, end: false },
+      { to: '/admin/tickets', label: 'Support requests', icon: LifeBuoy, end: false },
       { to: '/admin/announcements', label: 'Announcements', icon: Megaphone, end: false },
       { to: '/admin/audit', label: 'Audit log', icon: ClipboardList, end: false },
     ],
   },
 ]
+
+/** Pinned under the menu so it is always in reach. */
+function GuideLink({ collapsed, large }: { collapsed?: boolean; large?: boolean }) {
+  return (
+    <NavLink
+      to="/help"
+      title="User guide"
+      className={({ isActive }) =>
+        clsx(
+          'flex items-center gap-3 rounded-lg px-3 font-medium transition-colors',
+          large ? 'h-10 text-[14px]' : 'h-9 text-[13px]',
+          isActive ? 'bg-accent/15 text-fg [&>svg]:text-accent' : 'text-muted hover:bg-panel2 hover:text-fg',
+        )
+      }
+    >
+      <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
+      {!collapsed && 'User guide'}
+    </NavLink>
+  )
+}
 
 /** The navigation links, shared by the sidebar and the phone drawer. */
 function NavList({ groups, collapsed, large }: { groups: typeof NAV; collapsed?: boolean; large?: boolean }) {
@@ -106,14 +139,15 @@ export default function Layout() {
   const gateCode = useGate((s) => s.code)
   const { pathname } = useLocation()
   // Settings stays reachable while suspended: it is where the user switches to another organization.
-  const suspended = gateCode === 'org_suspended' && !user?.impersonatedBy && !pathname.startsWith('/settings')
-  const planRequired = gateCode === 'plan_required' && !user?.impersonatedBy && !pathname.startsWith('/settings')
+  const open = pathname.startsWith('/settings') || pathname === '/help' || pathname === '/support' // pages that need nothing from a locked organization
+  const suspended = gateCode === 'org_suspended' && !user?.impersonatedBy && !open
+  const planRequired = gateCode === 'plan_required' && !user?.impersonatedBy && !open
   useEffect(() => useGate.getState().clear(), [user?.organizationId])
   useEffect(() => setMobileMenuOpen(false), [pathname])
   const showAdmin = !!user?.isSuperAdmin && !user.impersonatedBy
   const nav = showAdmin ? PLATFORM_ADMIN_NAV : NAV
   useEffect(() => {
-    if (showAdmin && !pathname.startsWith('/admin') && !pathname.startsWith('/settings')) navigate('/admin', { replace: true })
+    if (showAdmin && !pathname.startsWith('/admin') && !pathname.startsWith('/settings') && pathname !== '/help') navigate('/admin', { replace: true })
   }, [navigate, pathname, showAdmin])
 
   async function logout() {
@@ -139,6 +173,9 @@ export default function Layout() {
             <nav className="flex-1 overflow-y-auto p-2" aria-label="Main mobile">
               <NavList groups={nav} large />
             </nav>
+            <div className="border-t border-line p-2">
+              <GuideLink large />
+            </div>
           </aside>
         </>
       )}
@@ -149,6 +186,9 @@ export default function Layout() {
         <nav className="flex-1 overflow-y-auto px-2 pb-2" aria-label="Main">
           <NavList groups={nav} collapsed={sidebarCollapsed} />
         </nav>
+        <div className="border-t border-line px-2 pt-2">
+          <GuideLink collapsed={sidebarCollapsed} />
+        </div>
         <button
           onClick={toggleSidebar}
           aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}

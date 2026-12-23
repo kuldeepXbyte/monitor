@@ -99,7 +99,7 @@ public static class ThreatRules
         return null;
     }
 
-    private static readonly string[] ClientIpKeys = ["client.address", "http.client_ip", "net.sock.peer.addr", "source.address", "ClientIp", "ClientIP", "RemoteIpAddress", "SourceIp", "ip"];
+    private static readonly string[] ClientIpKeys = ["client.address", "http.client_ip", "net.sock.peer.addr", "net.peer.ip", "source.address", "ClientIp", "ClientIP", "RemoteIpAddress", "SourceIp", "ip"];
 
     public static string? ClientIp(string? attributesJson) => ParseIp(First(Attributes(attributesJson), ClientIpKeys))?.ToString();
 

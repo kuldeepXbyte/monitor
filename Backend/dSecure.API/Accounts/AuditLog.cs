@@ -43,6 +43,12 @@ public static class AuditActions
     public const string SecurityEventStatusChanged = "security.event_status_changed";
     public const string ThreatIndicatorAdded = "security.indicator_added";
     public const string ThreatIndicatorRemoved = "security.indicator_removed";
+    public const string MonitorCreated = "monitor.created";
+    public const string MonitorUpdated = "monitor.updated";
+    public const string MonitorDeleted = "monitor.deleted";
+    public const string IncidentAssigned = "incident.assigned";
+    public const string FindingStatusChanged = "security.finding_status";
+    public const string AiSettingChanged = "org.ai_setting";
 }
 
 /// <summary>

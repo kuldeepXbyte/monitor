@@ -14,7 +14,7 @@ namespace dSecure.API.Controllers;
 [ApiController]
 [Route("api/notification-channels")]
 [Authorize]
-public sealed class NotificationChannelsController(AppDbContext db, WebhookSender sender, IAuditLog audit, IOptions<AlertOptions> options, ILogger<NotificationChannelsController> log) : ControllerBase
+public sealed class NotificationChannelsController(AppDbContext db, WebhookSender sender, IAuditLog audit, IOptions<AlertOptions> options, Email.IEmailService email, ILogger<NotificationChannelsController> log) : ControllerBase
 {
     private const int MaxChannelsPerOrg = 20;
 
@@ -31,8 +31,24 @@ public sealed class NotificationChannelsController(AppDbContext db, WebhookSende
     public async Task<ActionResult<ChannelDto>> Create(CreateChannelRequest req, CancellationToken ct)
     {
         var orgId = User.OrgId();
-        var error = OutboundPolicy.ValidateUrl(req.Url, options.Value.AllowPrivateWebhookTargets, out var uri);
-        if (error is not null) return BadRequest(new ProblemDetails { Status = 400, Title = error });
+        if (!Enum.IsDefined(req.Type)) return BadRequest(new ProblemDetails { Status = 400, Title = "Unknown channel type." });
+        string destination, hint;
+        if (req.Type == ChannelType.Email)
+        {
+            var addresses = EmailChannel.Parse(req.Url);
+            if (addresses.Count is 0 or > EmailChannel.MaxRecipients
+                || (await EmailChannel.MembersAmongAsync(db, orgId, addresses, ct)).Count != addresses.Count)
+                return BadRequest(new ProblemDetails { Status = 400, Title = $"Enter 1 to {EmailChannel.MaxRecipients} email addresses of members of your organization." });
+            destination = string.Join(",", addresses);
+            hint = addresses.Count == 1 ? "1 member" : $"{addresses.Count} members";
+        }
+        else
+        {
+            var error = OutboundPolicy.ValidateUrl(req.Url, options.Value.AllowPrivateWebhookTargets, out var uri);
+            if (error is not null) return BadRequest(new ProblemDetails { Status = 400, Title = error });
+            destination = uri!.ToString();
+            hint = uri.Host;
+        }
         if (await db.NotificationChannels.CountAsync(c => c.OrganizationId == orgId, ct) >= MaxChannelsPerOrg)
             return Conflict(new ProblemDetails { Status = 409, Title = $"At most {MaxChannelsPerOrg} channels per organization." });
 
@@ -41,8 +57,8 @@ public sealed class NotificationChannelsController(AppDbContext db, WebhookSende
             OrganizationId = orgId,
             Name = req.Name.Trim(),
             Type = req.Type,
-            ProtectedUrl = sender.Protect(uri!.ToString()),
-            UrlHint = uri.Host,
+            ProtectedUrl = sender.Protect(destination),
+            UrlHint = hint,
             CreatedByUserId = User.UserId(),
         };
         db.NotificationChannels.Add(channel);
@@ -59,6 +75,12 @@ public sealed class NotificationChannelsController(AppDbContext db, WebhookSende
     {
         var channel = await db.NotificationChannels.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.OrganizationId == User.OrgId(), ct);
         if (channel is null) return NotFound();
+        if (channel.Type == ChannelType.Email)
+        {
+            var queued = await EmailChannel.EnqueueAsync(db, email, sender, channel, "dSecure test notification", "This email channel is working.", ct);
+            await db.SaveChangesAsync(ct);
+            return queued > 0 ? new ChannelTestResult(true, null) : new ChannelTestResult(false, "None of the recipients is still a member.");
+        }
         try { await sender.SendTestAsync(channel, ct); return new ChannelTestResult(true, null); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -76,7 +98,10 @@ public sealed class NotificationChannelsController(AppDbContext db, WebhookSende
         if (channel is null) return NotFound();
 
         foreach (var rule in await db.AlertRules.Where(r => r.OrganizationId == orgId).ToListAsync(ct))
+        {
             if (rule.ChannelIds.Contains(id)) rule.ChannelIds = rule.ChannelIds.Where(x => x != id).ToList();
+            if (rule.EscalationChannelIds.Contains(id)) rule.EscalationChannelIds = rule.EscalationChannelIds.Where(x => x != id).ToList();
+        }
         db.NotificationChannels.Remove(channel);
         audit.Record(orgId, AuditActions.ChannelDeleted, "channel", id.ToString(), channel.Name);
         await db.SaveChangesAsync(ct);

@@ -90,7 +90,8 @@ public sealed record ContainerInfo(
 /// <summary>Everything about the latest report that is not a plain number on <see cref="InfraHost"/>. Null list = the agent does not collect it.</summary>
 public sealed record HostSnapshot(
     IReadOnlyList<DiskInfo> Disks, IReadOnlyList<NicInfo> Interfaces, IReadOnlyList<ProcessInfo> TopProcesses,
-    IReadOnlyList<ServiceInfo> Services, IReadOnlyList<CheckInfo> Checks, IReadOnlyList<ContainerInfo>? Containers, string? DockerVersion);
+    IReadOnlyList<ServiceInfo> Services, IReadOnlyList<CheckInfo> Checks, IReadOnlyList<ContainerInfo>? Containers, string? DockerVersion,
+    IReadOnlyList<int>? ListeningPorts = null);
 
 public sealed record K8sNode(
     string Name, bool Ready, string? Roles, string? KubeletVersion, double CpuCapacityCores, long MemoryCapacityBytes,

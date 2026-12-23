@@ -88,13 +88,14 @@ public sealed class PlatformGateMiddleware(RequestDelegate next, PlatformSetting
 
     private static bool IsAllowedWithoutPlan(PathString p) =>
         p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/organizations") || p.StartsWithSegments("/api/organization")
-        || p.StartsWithSegments("/api/billing") || p.StartsWithSegments("/api/announcements");
+        || p.StartsWithSegments("/api/billing") || p.StartsWithSegments("/api/announcements") || p.StartsWithSegments("/api/support");
 
     private static bool IsAlwaysAvailable(PathString p) =>
         p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/admin") || p.StartsWithSegments("/api/announcements");
 
     private static bool IsAllowedWhenSuspended(PathString p) =>
-        p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/organizations") || p.StartsWithSegments("/api/announcements");
+        p.StartsWithSegments("/api/auth") || p.StartsWithSegments("/api/organizations") || p.StartsWithSegments("/api/announcements")
+        || p.StartsWithSegments("/api/support");
 
     private static Task Refuse(HttpContext ctx, int status, string code, string message)
     {

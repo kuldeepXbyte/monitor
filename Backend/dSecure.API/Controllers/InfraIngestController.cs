@@ -55,7 +55,8 @@ public sealed class InfraIngestController(AppDbContext db, ILogger<InfraIngestCo
             req.Containers?.Take(MaxContainers).Select(c => new ContainerInfo(
                 Line(c.Id, 64) ?? "", Line(c.Name, 200) ?? "?", Line(c.Image, 300) ?? "", Line(c.State, 20)?.ToLowerInvariant() ?? "unknown", Line(c.Status, 100),
                 Pct(c.CpuPercent, 100 * 256), Math.Max(0, c.MemoryBytes), Math.Max(0, c.MemoryLimitBytes), Rate(c.NetRxBytesPerSec), Rate(c.NetTxBytesPerSec), Math.Max(0, c.RestartCount))).ToList(),
-            Line(req.DockerVersion, 40));
+            Line(req.DockerVersion, 40),
+            req.ListeningPorts?.Where(p => p is > 0 and <= 65535).Distinct().Take(500).ToList());
 
         var memTotal = Math.Max(0, req.Host.MemoryTotalBytes);
         var memPct = memTotal == 0 ? 0 : Pct(100.0 * req.MemoryUsedBytes / memTotal, 100);
@@ -98,6 +99,10 @@ public sealed class InfraIngestController(AppDbContext db, ILogger<InfraIngestCo
             host.ProcessCount = Math.Max(0, req.ProcessCount);
             host.SnapshotJson = JsonSerializer.Serialize(snapshot, InfraRules.Json);
         }
+
+        // Old agents send no port list: that is "unknown", not "nothing open".
+        if (snapshot.ListeningPorts is { } ports && ts >= host.LastSeenAt)
+            await Vulnerabilities.FindingSync.ApplyAsync(db, orgId, FindingSource.Host, host.Id, host.Name, Vulnerabilities.ConfigurationChecks.Host(ports), ct);
 
         await db.SaveChangesAsync(ct);
         await db.Applications.Where(a => a.Id == appId && a.OrganizationId == orgId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastTelemetryAt, now), ct);
